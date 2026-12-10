@@ -37,6 +37,11 @@ bower_components
 # Compiled binary addons (https://nodejs.org/api/addons.html)
 build/Release
 
+# Runtime data
+*.sqlite
+*.sqlite-journal
+data/
+
 # Dependency directories
 node_modules/
 jspm_packages/
@@ -155,3 +160,6 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# База данных
+*.sqlite
