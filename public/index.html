@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FoodDelivery — заказы</title>
+<style>
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    font-size: 15px;
+    line-height: 1.45;
+    color: #111;
+    background: #fff;
+    margin: 0 auto;
+    padding: 16px;
+    max-width: 900px;
+  }
+  header { border-bottom: 1px solid #111; padding-bottom: 8px; margin-bottom: 16px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 20px 0 8px; }
+  h3 { font-size: 15px; margin: 12px 0 6px; }
+  section { margin-bottom: 20px; }
+  fieldset { border: 1px solid #111; padding: 10px; margin: 0 0 12px; }
+  legend { padding: 0 4px; }
+  label { display: block; margin-bottom: 8px; }
+  label span { display: block; margin-bottom: 2px; }
+  input, select {
+    font: inherit;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 5px 6px;
+    border: 1px solid #111;
+    border-radius: 0;
+    background: #fff;
+    color: #111;
+  }
+  input[type="checkbox"] { width: auto; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0; }
+  th, td { border: 1px solid #111; padding: 4px 6px; text-align: left; vertical-align: top; }
+  th { font-weight: 600; }
+  td input { padding: 3px 4px; }
+  button {
+    font: inherit;
+    padding: 5px 12px;
+    border: 1px solid #111;
+    border-radius: 0;
+    background: #fff;
+    color: #111;
+    cursor: pointer;
+  }
+  button:hover { background: #eee; }
+  button:disabled { color: #777; border-color: #777; cursor: default; background: #fff; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+  .grid { display: flex; gap: 10px; flex-wrap: wrap; }
+  .grid > label { flex: 1 1 220px; }
+  .muted { color: #555; }
+  .small { font-size: 13px; }
+  #message { min-height: 20px; margin-bottom: 10px; }
+  #message.error { border-left: 3px solid #111; padding-left: 8px; }
+  dl { margin: 0; }
+  dt { font-weight: 600; margin-top: 6px; }
+  dd { margin: 0 0 2px 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>FoodDelivery — заказы</h1>
+  <div id="auth-line" class="row" hidden>
+    <span id="who" class="muted"></span>
+    <button type="button" id="logout-button">Выйти</button>
+  </div>
+</header>
+
+<div id="message" role="alert"></div>
+
+<section id="login-view">
+  <h2>Вход заказчика</h2>
+  <form id="login-form">
+    <label><span>Идентификатор заказчика</span>
+      <input id="customer-id" name="customerId" value="demo-customer" maxlength="64" required>
+    </label>
+    <button type="submit">Войти</button>
+  </form>
+  <p class="muted small">Демонстрационный вход: пароль не требуется.</p>
+</section>
+
+<section id="main-view" hidden>
+  <p><a href="/api-docs" target="_blank" rel="noopener">Swagger UI</a></p>
+
+  <section>
+    <h2>Новый заказ</h2>
+    <form id="create-form">
+      <div class="grid">
+        <label><span>Ресторан</span><input id="restaurant-name" maxlength="200" required></label>
+        <label><span>Адрес доставки</span><input id="delivery-address" maxlength="300" required></label>
+      </div>
+      <div class="grid">
+        <label><span>Широта доставки</span><input id="delivery-lat" type="number" step="0.000001" min="-90" max="90" required></label>
+        <label><span>Долгота доставки</span><input id="delivery-lon" type="number" step="0.000001" min="-180" max="180" required></label>
+      </div>
+      <details>
+        <summary class="muted">Координаты ресторана (необязательно)</summary>
+        <div class="grid">
+          <label><span>Адрес ресторана</span><input id="pickup-address" maxlength="300"></label>
+          <label><span>Широта ресторана</span><input id="pickup-lat" type="number" step="0.000001" min="-90" max="90"></label>
+          <label><span>Долгота ресторана</span><input id="pickup-lon" type="number" step="0.000001" min="-180" max="180"></label>
+        </div>
+      </details>
+
+      <h3>Состав заказа</h3>
+      <table>
+        <thead>
+          <tr><th>Название</th><th>Количество</th><th>Цена, RUB</th><th></th></tr>
+        </thead>
+        <tbody id="items-body"></tbody>
+      </table>
+      <button type="button" id="add-item-button">Добавить позицию</button>
+      <div class="row">
+        <button type="submit">Создать заказ</button>
+      </div>
+    </form>
+  </section>
+
+  <section>
+    <h2>Мои заказы</h2>
+    <div class="row">
+      <button type="button" id="refresh-button">Обновить</button>
+    </div>
+    <table>
+      <thead>
+        <tr><th>Создан</th><th>Ресторан</th><th>Статус</th><th>Сумма, RUB</th><th></th></tr>
+      </thead>
+      <tbody id="orders-body"></tbody>
+    </table>
+    <p id="orders-empty" class="muted" hidden>Заказов пока нет.</p>
+  </section>
+
+  <section id="detail-section" hidden>
+    <h2>Заказ <span id="detail-number"></span></h2>
+    <dl id="detail-list"></dl>
+    <h3>Состав</h3>
+    <table>
+      <thead>
+        <tr><th>Название</th><th>Количество</th><th>Цена, RUB</th><th>Сумма, RUB</th></tr>
+      </thead>
+      <tbody id="detail-items"></tbody>
+    </table>
+    <div class="row">
+      <button type="button" id="pay-button">Оплатить</button>
+      <button type="button" id="cancel-button">Отменить заказ</button>
+      <button type="button" id="close-button">Закрыть</button>
+    </div>
+    <p><a id="pay-link" target="_blank" rel="noopener" hidden>Ссылка на оплату</a></p>
+  </section>
+</section>
+
+<script>
+(function () {
+  var TOKEN_KEY = 'orderServiceToken';
+  var CUSTOMER_KEY = 'orderServiceCustomer';
+
+  var CANCELABLE = ['CREATED', 'PAYMENT_PENDING', 'PAYMENT_FAILED', 'PAID', 'COOKING', 'READY', 'DELIVERY_REQUESTED'];
+  var PAYABLE = ['CREATED', 'PAYMENT_FAILED'];
+  var STATUS_LABELS = {
+    CREATED: 'создан',
+    PAYMENT_PENDING: 'ожидает оплаты',
+    PAID: 'оплачен',
+    COOKING: 'готовится',
+    READY: 'готов',
+    DELIVERY_REQUESTED: 'ищет курьера',
+    DELIVERING: 'в доставке',
+    DELIVERED: 'доставлен',
+    CANCELLED: 'отменён',
+    PAYMENT_FAILED: 'оплата не прошла'
+  };
+
+  var state = {
+    token: localStorage.getItem(TOKEN_KEY) || '',
+    customerId: localStorage.getItem(CUSTOMER_KEY) || '',
+    orders: [],
+    current: null,
+    pendingOrderId: new URLSearchParams(window.location.search).get('orderId') || '',
+    isReturnPage: window.location.pathname === '/payment/return'
+  };
+
+  var el = {
+    message: document.getElementById('message'),
+    loginView: document.getElementById('login-view'),
+    loginForm: document.getElementById('login-form'),
+    customerId: document.getElementById('customer-id'),
+    mainView: document.getElementById('main-view'),
+    authLine: document.getElementById('auth-line'),
+    who: document.getElementById('who'),
+    logout: document.getElementById('logout-button'),
+    createForm: document.getElementById('create-form'),
+    restaurant: document.getElementById('restaurant-name'),
+    address: document.getElementById('delivery-address'),
+    lat: document.getElementById('delivery-lat'),
+    lon: document.getElementById('delivery-lon'),
+    pickupAddress: document.getElementById('pickup-address'),
+    pickupLat: document.getElementById('pickup-lat'),
+    pickupLon: document.getElementById('pickup-lon'),
+    itemsBody: document.getElementById('items-body'),
+    addItem: document.getElementById('add-item-button'),
+    ordersBody: document.getElementById('orders-body'),
+    ordersEmpty: document.getElementById('orders-empty'),
+    refresh: document.getElementById('refresh-button'),
+    detail: document.getElementById('detail-section'),
+    detailNumber: document.getElementById('detail-number'),
+    detailList: document.getElementById('detail-list'),
+    detailItems: document.getElementById('detail-items'),
+    payButton: document.getElementById('pay-button'),
+    cancelButton: document.getElementById('cancel-button'),
+    closeButton: document.getElementById('close-button'),
+    payLink: document.getElementById('pay-link')
+  };
+
+  function showMessage(text, isError) {
+    el.message.textContent = text || '';
+    el.message.className = isError ? 'error' : '';
+  }
+
+  function statusText(status) {
+    return STATUS_LABELS[status] ? status + ' (' + STATUS_LABELS[status] + ')' : status;
+  }
+
+  function formatDate(value) {
+    if (!value) return '';
+    var date = new Date(value);
+    return isNaN(date.getTime()) ? value : date.toLocaleString('ru-RU');
+  }
+
+  async function api(path, options) {
+    var settings = options || {};
+    var headers = { 'Content-Type': 'application/json' };
+    if (state.token) headers.Authorization = 'Bearer ' + state.token;
+    var response = await fetch(path, {
+      method: settings.method || 'GET',
+      headers: headers,
+      body: settings.body
+    });
+    var data = null;
+    try { data = await response.json(); } catch (error) { data = null; }
+    if (!response.ok) {
+      if (response.status === 401 && state.token) {
+        logout();
+        showMessage('Сессия истекла, войдите снова.', true);
+      }
+      var message = data && data.error && data.error.message ? data.error.message : 'Ошибка ' + response.status;
+      var failure = new Error(message);
+      failure.status = response.status;
+      throw failure;
+    }
+    return data;
+  }
+
+  function setAuthView() {
+    var loggedIn = Boolean(state.token);
+    el.loginView.hidden = loggedIn;
+    el.mainView.hidden = !loggedIn;
+    el.authLine.hidden = !loggedIn;
+    el.who.textContent = loggedIn ? 'Заказчик: ' + state.customerId : '';
+  }
+
+  function logout() {
+    state.token = '';
+    state.customerId = '';
+    state.orders = [];
+    state.current = null;
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(CUSTOMER_KEY);
+    el.customerId.value = 'demo-customer';
+    el.detail.hidden = true;
+    setAuthView();
+  }
+
+  function addItemRow(item) {
+    var values = item || { name: '', quantity: 1, price: '' };
+    var row = document.createElement('tr');
+    var nameCell = document.createElement('td');
+    var nameInput = document.createElement('input');
+    nameInput.className = 'item-name';
+    nameInput.maxLength = 200;
+    nameInput.value = values.name;
+    nameCell.appendChild(nameInput);
+
+    var quantityCell = document.createElement('td');
+    var quantityInput = document.createElement('input');
+    quantityInput.className = 'item-quantity';
+    quantityInput.type = 'number';
+    quantityInput.min = '1';
+    quantityInput.step = '1';
+    quantityInput.value = values.quantity;
+    quantityCell.appendChild(quantityInput);
+
+    var priceCell = document.createElement('td');
+    var priceInput = document.createElement('input');
+    priceInput.className = 'item-price';
+    priceInput.type = 'number';
+    priceInput.min = '0';
+    priceInput.step = '0.01';
+    priceInput.value = values.price;
+    priceCell.appendChild(priceInput);
+
+    var actionCell = document.createElement('td');
+    var removeButton = document.createElement('button');
+    removeButton.type = 'button';
+    removeButton.textContent = 'Удалить';
+    removeButton.addEventListener('click', function () {
+      row.remove();
+      if (!el.itemsBody.querySelector('tr')) addItemRow();
+    });
+    actionCell.appendChild(removeButton);
+
+    row.appendChild(nameCell);
+    row.appendChild(quantityCell);
+    row.appendChild(priceCell);
+    row.appendChild(actionCell);
+    el.itemsBody.appendChild(row);
+  }
+
+  function readItems() {
+    var rows = el.itemsBody.querySelectorAll('tr');
+    var items = [];
+    rows.forEach(function (row) {
+      var name = row.querySelector('.item-name').value.trim();
+      var quantity = Number(row.querySelector('.item-quantity').value);
+      var price = row.querySelector('.item-price').value.trim();
+      if (!name && !price) return;
+      items.push({ name: name, quantity: quantity, price: price });
+    });
+    return items;
+  }
+
+  function renderOrders() {
+    el.ordersBody.textContent = '';
+    el.ordersEmpty.hidden = state.orders.length > 0;
+    state.orders.forEach(function (order) {
+      var row = document.createElement('tr');
+      [formatDate(order.createdAt), order.restaurantName, statusText(order.status), order.totalPrice].forEach(function (value) {
+        var cell = document.createElement('td');
+        cell.textContent = value;
+        row.appendChild(cell);
+      });
+      var actionCell = document.createElement('td');
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = 'Открыть';
+      button.addEventListener('click', function () { openOrder(order.id); });
+      actionCell.appendChild(button);
+      row.appendChild(actionCell);
+      el.ordersBody.appendChild(row);
+    });
+  }
+
+  function detailRow(label, value) {
+    var dt = document.createElement('dt');
+    dt.textContent = label;
+    var dd = document.createElement('dd');
+    dd.textContent = value === null || value === undefined || value === '' ? '—' : value;
+    el.detailList.appendChild(dt);
+    el.detailList.appendChild(dd);
+  }
+
+  function renderDetail(order) {
+    el.detail.hidden = false;
+    el.detailNumber.textContent = order.id;
+    el.detailList.textContent = '';
+    detailRow('Статус', statusText(order.status));
+    detailRow('Ресторан', order.restaurantName);
+    detailRow('Адрес доставки', order.deliveryAddress);
+    detailRow('Координаты доставки', order.deliveryLatitude + ', ' + order.deliveryLongitude);
+    detailRow('Адрес ресторана', order.pickupAddress);
+    detailRow('Сумма', order.totalPrice + ' RUB');
+    detailRow('Курьер', order.courierId);
+    detailRow('Доставка', order.deliveryId);
+    detailRow('Создан', formatDate(order.createdAt));
+    detailRow('Обновлён', formatDate(order.updatedAt));
+
+    el.detailItems.textContent = '';
+    (order.items || []).forEach(function (item) {
+      var row = document.createElement('tr');
+      [item.name, item.quantity, item.price, (Number(item.price) * item.quantity).toFixed(2)].forEach(function (value) {
+        var cell = document.createElement('td');
+        cell.textContent = value;
+        row.appendChild(cell);
+      });
+      el.detailItems.appendChild(row);
+    });
+
+    el.payButton.hidden = PAYABLE.indexOf(order.status) === -1;
+    el.cancelButton.hidden = CANCELABLE.indexOf(order.status) === -1;
+    el.payLink.hidden = true;
+    el.payLink.removeAttribute('href');
+  }
+
+  async function loadOrders() {
+    var data = await api('/api/orders?limit=50');
+    state.orders = data.items || [];
+    renderOrders();
+  }
+
+  async function openOrder(orderId) {
+    try {
+      var order = await api('/api/orders/' + encodeURIComponent(orderId));
+      state.current = order;
+      renderDetail(order);
+      if (state.isReturnPage) {
+        showMessage('Статус оплаты обновлён: ' + statusText(order.status), false);
+        window.history.replaceState({}, '', '/payment/return?orderId=' + encodeURIComponent(orderId));
+      }
+      el.detail.scrollIntoView({ block: 'start' });
+    } catch (error) {
+      showMessage(error.message, true);
+    }
+  }
+
+  el.loginForm.addEventListener('submit', async function (event) {
+    event.preventDefault();
+    var customerId = el.customerId.value.trim();
+    if (!customerId) return;
+    try {
+      showMessage('');
+      var data = await api('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ customerId: customerId })
+      });
+      state.token = data.token;
+      state.customerId = data.customerId;
+      localStorage.setItem(TOKEN_KEY, state.token);
+      localStorage.setItem(CUSTOMER_KEY, state.customerId);
+      setAuthView();
+      await loadOrders();
+      if (state.pendingOrderId) {
+        await openOrder(state.pendingOrderId);
+        state.pendingOrderId = '';
+      }
+    } catch (error) {
+      showMessage(error.message, true);
+    }
+  });
+
+  el.logout.addEventListener('click', function () {
+    logout();
+    showMessage('');
+  });
+
+  el.refresh.addEventListener('click', function () {
+    loadOrders().catch(function (error) { showMessage(error.message, true); });
+    if (state.current) {
+      openOrder(state.current.id);
+    }
+  });
+
+  el.addItem.addEventListener('click', function () { addItemRow(); });
+
+  el.createForm.addEventListener('submit', async function (event) {
+    event.preventDefault();
+    var items = readItems();
+    if (!items.length) {
+      showMessage('Добавьте хотя бы одну позицию.', true);
+      return;
+    }
+    var body = {
+      restaurantName: el.restaurant.value.trim(),
+      deliveryAddress: el.address.value.trim(),
+      deliveryLatitude: Number(el.lat.value),
+      deliveryLongitude: Number(el.lon.value),
+      items: items.map(function (item) {
+        return { name: item.name, quantity: Number(item.quantity), price: item.price };
+      })
+    };
+    if (el.pickupAddress.value.trim()) body.pickupAddress = el.pickupAddress.value.trim();
+    if (el.pickupLat.value.trim()) body.pickupLatitude = Number(el.pickupLat.value);
+    if (el.pickupLon.value.trim()) body.pickupLongitude = Number(el.pickupLon.value);
+
+    try {
+      var created = await api('/api/orders', { method: 'POST', body: JSON.stringify(body) });
+      el.createForm.reset();
+      el.itemsBody.textContent = '';
+      addItemRow();
+      showMessage('Заказ создан: ' + created.id, false);
+      await loadOrders();
+      await openOrder(created.id);
+    } catch (error) {
+      showMessage(error.message, true);
+    }
+  });
+
+  el.payButton.addEventListener('click', async function () {
+    if (!state.current) return;
+    try {
+      var payment = await api('/api/orders/' + encodeURIComponent(state.current.id) + '/payment', { method: 'POST' });
+      if (payment.confirmationUrl) {
+        window.location.assign(payment.confirmationUrl);
+        return;
+      }
+      showMessage('Платёж создан, статус: ' + statusText(payment.status), false);
+      await openOrder(state.current.id);
+    } catch (error) {
+      showMessage(error.message, true);
+    }
+  });
+
+  el.cancelButton.addEventListener('click', async function () {
+    if (!state.current) return;
+    if (!window.confirm('Отменить заказ ' + state.current.id + '?')) return;
+    try {
+      var result = await api('/api/orders/' + encodeURIComponent(state.current.id) + '/cancel', { method: 'POST' });
+      var text = 'Заказ отменён.';
+      if (result.refund === 'SUCCEEDED') text += ' Возврат выполнен.';
+      if (result.refund === 'FAILED') text += ' Возврат не выполнен.';
+      showMessage(text, result.refund === 'FAILED');
+      await loadOrders();
+      await openOrder(state.current.id);
+    } catch (error) {
+      showMessage(error.message, true);
+    }
+  });
+
+  el.closeButton.addEventListener('click', function () {
+    el.detail.hidden = true;
+    state.current = null;
+  });
+
+  addItemRow();
+  setAuthView();
+  if (state.token) {
+    loadOrders().then(function () {
+      if (state.pendingOrderId) {
+        return openOrder(state.pendingOrderId);
+      }
+      return null;
+    }).catch(function (error) {
+      showMessage(error.message, true);
+    });
+  } else if (state.pendingOrderId) {
+    showMessage('Войдите, чтобы увидеть статус заказа.', false);
+  }
+})();
+</script>
+</body>
+</html>

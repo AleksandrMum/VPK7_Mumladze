@@ -29,6 +29,9 @@ app.use('/api/webhooks', webhookRoutes);
 app.use('/api', apiRoutes);
 
 app.get('/payment/mock', apiRoutes.paymentMockHandler);
+app.get('/payment/return', (req, res) => {
+  res.sendFile(require('path').join(__dirname, 'public', 'index.html'));
+});
 
 app.get('/api-docs.json', (req, res) => res.json(openapi));
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(openapi));
