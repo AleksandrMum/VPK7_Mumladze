@@ -28,6 +28,8 @@ app.get('/health/ready', async (req, res) => {
 app.use('/api/webhooks', webhookRoutes);
 app.use('/api', apiRoutes);
 
+app.get('/payment/mock', apiRoutes.paymentMockHandler);
+
 app.get('/api-docs.json', (req, res) => res.json(openapi));
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(openapi));
 

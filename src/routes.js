@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const {
   Order,
   OrderItem,
+  Payment,
   sequelize,
   CANCELABLE_STATUSES,
   ORDER_STATUSES,
@@ -11,6 +12,8 @@ const {
   formatMoney,
   toKopecks,
 } = require('./models');
+const courierClient = require('./courierClient');
+const paymentClient = require('./paymentClient');
 
 const router = express.Router();
 
@@ -86,6 +89,54 @@ async function transition(order, nextStatus) {
   order.status = nextStatus;
   await order.save();
   return order;
+}
+
+async function refundPaidOrder(orderId) {
+  const payment = await Payment.findOne({
+    where: { orderId, status: 'SUCCEEDED' },
+    order: [['createdAt', 'DESC']],
+  });
+  if (!payment || !payment.externalPaymentId) return null;
+  try {
+    const result = await paymentClient.refund(payment.externalPaymentId, payment.amount);
+    const succeeded = result.status === 'succeeded';
+    await payment.update({
+      status: succeeded ? 'REFUNDED' : 'SUCCEEDED',
+      refundId: result.refundId || null,
+      refundStatus: succeeded ? 'SUCCEEDED' : 'FAILED',
+    });
+    return { status: payment.refundStatus, refundId: payment.refundId };
+  } catch (error) {
+    await payment.update({ refundStatus: 'FAILED' });
+    console.error(`Возврат по заказу ${orderId} не выполнен: ${error.message}`);
+    return { status: 'FAILED', refundId: null };
+  }
+}
+
+function publicBaseUrl() {
+  return (process.env.PUBLIC_BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
+}
+
+async function markPaymentSucceeded(payment, order) {
+  await sequelize.transaction(async (t) => {
+    if (order.status === 'PAYMENT_PENDING') {
+      order.status = 'PAID';
+      await order.save({ transaction: t });
+    }
+    payment.status = 'SUCCEEDED';
+    await payment.save({ transaction: t });
+  });
+}
+
+async function markPaymentFailed(payment, order) {
+  await sequelize.transaction(async (t) => {
+    if (order.status === 'PAYMENT_PENDING') {
+      order.status = 'PAYMENT_FAILED';
+      await order.save({ transaction: t });
+    }
+    payment.status = 'CANCELED';
+    await payment.save({ transaction: t });
+  });
 }
 
 function requireServiceToken(req, res) {
@@ -279,6 +330,70 @@ router.get('/orders/:orderId', auth, asyncHandler(async (req, res) => {
   return res.json(serializeOrder(order, { detailed: true }));
 }));
 
+router.post('/orders/:orderId/payment', auth, asyncHandler(async (req, res) => {
+  const order = await Order.findOne({
+    where: { id: req.params.orderId, customerId: req.customerId },
+  });
+  if (!order) {
+    return fail(res, 404, 'NOT_FOUND', 'Заказ не найден');
+  }
+
+  if (order.status === 'PAYMENT_PENDING') {
+    const pending = await Payment.findOne({
+      where: { orderId: order.id, status: 'PENDING' },
+      order: [['createdAt', 'DESC']],
+    });
+    if (pending && pending.confirmationUrl) {
+      return res.json({
+        orderId: order.id,
+        status: order.status,
+        paymentId: pending.externalPaymentId,
+        confirmationUrl: pending.confirmationUrl,
+      });
+    }
+    return fail(res, 409, 'PAYMENT_ALREADY_PENDING', 'Платёж уже создаётся');
+  }
+
+  if (!['CREATED', 'PAYMENT_FAILED'].includes(order.status)) {
+    return fail(res, 409, 'PAYMENT_NOT_ALLOWED', `Заказ в статусе ${order.status} нельзя оплатить`);
+  }
+
+  const payment = await Payment.create({
+    orderId: order.id,
+    amount: order.totalPrice,
+    status: 'PENDING',
+  });
+  order.status = 'PAYMENT_PENDING';
+  await order.save();
+
+  try {
+    const result = await paymentClient.createPayment(order);
+    payment.externalPaymentId = result.externalPaymentId;
+    payment.confirmationUrl = result.confirmationUrl || null;
+    await payment.save();
+
+    if (result.status === 'succeeded') {
+      await markPaymentSucceeded(payment, order);
+    } else if (result.status === 'canceled') {
+      await markPaymentFailed(payment, order);
+    }
+
+    return res.json({
+      orderId: order.id,
+      status: order.status,
+      paymentId: payment.externalPaymentId,
+      confirmationUrl: payment.confirmationUrl,
+    });
+  } catch (error) {
+    order.status = 'CREATED';
+    await order.save();
+    payment.status = 'CANCELED';
+    await payment.save();
+    console.error(`Платёж по заказу ${order.id} не создан: ${error.message}`);
+    return fail(res, 502, error.code || 'PAYMENT_UNAVAILABLE', 'Платёжный сервис недоступен');
+  }
+}));
+
 router.post('/orders/:orderId/cooking', asyncHandler(async (req, res) => {
   if (!requireServiceToken(req, res)) return undefined;
   const order = await Order.findByPk(req.params.orderId);
@@ -295,8 +410,28 @@ router.post('/orders/:orderId/ready', asyncHandler(async (req, res) => {
   if (!order) {
     return fail(res, 404, 'NOT_FOUND', 'Заказ не найден');
   }
-  await transition(order, 'READY');
-  return res.json({ id: order.id, status: order.status });
+
+  if (order.status === 'COOKING') {
+    await transition(order, 'READY');
+  } else if (!(order.status === 'READY' && !order.deliveryId)) {
+    return fail(res, 409, 'STATUS_TRANSITION_NOT_ALLOWED', `Заказ в статусе ${order.status} нельзя передать в доставку`);
+  }
+
+  try {
+    const delivery = await courierClient.createDelivery(order);
+    order.deliveryId = delivery.deliveryId || order.deliveryId;
+    order.status = 'DELIVERY_REQUESTED';
+    await order.save();
+    return res.json({
+      id: order.id,
+      status: order.status,
+      deliveryId: order.deliveryId,
+      deliveryStatus: delivery.status || null,
+    });
+  } catch (error) {
+    console.error(`Доставка для заказа ${order.id} не создана: ${error.message}`);
+    return fail(res, 502, error.code || 'COURIER_UNAVAILABLE', 'Courier Service недоступен, повторите запрос');
+  }
 }));
 
 router.post('/orders/:orderId/cancel', auth, asyncHandler(async (req, res) => {
@@ -309,8 +444,60 @@ router.post('/orders/:orderId/cancel', auth, asyncHandler(async (req, res) => {
   if (!CANCELABLE_STATUSES.includes(order.status)) {
     return fail(res, 409, 'STATUS_TRANSITION_NOT_ALLOWED', `Заказ в статусе ${order.status} нельзя отменить`);
   }
+
   await transition(order, 'CANCELLED');
-  return res.json({ id: order.id, status: order.status });
+  await Payment.update(
+    { status: 'CANCELED' },
+    { where: { orderId: order.id, status: 'PENDING' } },
+  );
+
+  const refund = await refundPaidOrder(order.id);
+
+  let deliveryCancelled = null;
+  if (order.deliveryId) {
+    try {
+      const result = await courierClient.cancelDelivery(order, 'Клиент отменил заказ');
+      deliveryCancelled = result.cancelled !== false;
+    } catch (error) {
+      deliveryCancelled = false;
+      console.error(`Доставка ${order.deliveryId} не отменена: ${error.message}`);
+    }
+  }
+
+  return res.json({
+    id: order.id,
+    status: order.status,
+    refund: refund ? refund.status : 'NOT_REQUIRED',
+    deliveryCancelled,
+  });
 }));
 
+async function paymentMockHandler(req, res, next) {
+  try {
+    if (paymentClient.mode() !== 'mock') {
+      return res.status(404).json({
+        error: { code: 'NOT_FOUND', message: 'Маршрут не найден' },
+      });
+    }
+    const order = await Order.findByPk(req.query.orderId);
+    if (!order) {
+      return res.status(404).json({
+        error: { code: 'NOT_FOUND', message: 'Заказ не найден' },
+      });
+    }
+    const payment = await Payment.findOne({
+      where: { orderId: order.id, status: 'PENDING' },
+      order: [['createdAt', 'DESC']],
+    });
+    if (payment) {
+      await markPaymentSucceeded(payment, order);
+    }
+    return res.redirect(302, `/payment/return?orderId=${order.id}`);
+  } catch (error) {
+    return next(error);
+  }
+}
+
 module.exports = router;
+module.exports.paymentMockHandler = paymentMockHandler;
+module.exports.refundPaidOrder = refundPaidOrder;

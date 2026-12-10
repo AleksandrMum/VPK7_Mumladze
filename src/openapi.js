@@ -158,6 +158,28 @@ module.exports = {
           limit: { type: 'integer' },
         },
       },
+      PaymentInit: {
+        type: 'object',
+        properties: {
+          orderId: { type: 'string', format: 'uuid' },
+          status: orderStatus,
+          paymentId: { type: 'string', nullable: true },
+          confirmationUrl: { type: 'string', nullable: true },
+        },
+      },
+      WebhookEvent: {
+        type: 'object',
+        required: ['eventId', 'eventType', 'payload'],
+        properties: {
+          eventId: { type: 'string', format: 'uuid' },
+          eventType: {
+            type: 'string',
+            enum: ['CourierAssigned', 'DeliveryPickedUp', 'DeliveryStarted', 'DeliveryCompleted', 'DeliveryCancelled'],
+          },
+          occurredAt: { type: 'string', format: 'date-time' },
+          payload: { type: 'object', additionalProperties: true },
+        },
+      },
     },
   },
   paths: {
@@ -278,6 +300,52 @@ module.exports = {
           401: errorResponse,
           404: errorResponse,
           409: errorResponse,
+        },
+      },
+    },
+    '/api/orders/{orderId}/payment': {
+      post: {
+        tags: ['Orders'],
+        summary: 'Создать платёж',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'orderId', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: {
+            description: 'Платёж создан',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/PaymentInit' } } },
+          },
+          401: errorResponse,
+          404: errorResponse,
+          409: errorResponse,
+          502: errorResponse,
+        },
+      },
+    },
+    '/payment/mock': {
+      get: {
+        tags: ['Orders'],
+        summary: 'Завершение оплаты в режиме mock',
+        parameters: [{ name: 'orderId', in: 'query', required: true, schema: { type: 'string' } }],
+        responses: {
+          302: { description: 'Перенаправление на /payment/return' },
+          404: errorResponse,
+        },
+      },
+    },
+    '/api/webhooks/courier': {
+      post: {
+        tags: ['Service'],
+        summary: 'Входящие события Courier Service',
+        security: [{ serviceToken: [] }],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/WebhookEvent' } } },
+        },
+        responses: {
+          200: { description: 'Событие обработано или повторено' },
+          400: errorResponse,
+          401: errorResponse,
+          403: errorResponse,
         },
       },
     },
