@@ -247,6 +247,7 @@ module.exports = {
       get: {
         tags: ['Orders'],
         summary: 'Получить заказ',
+        description: 'Если заказ в PAYMENT_PENDING, статус платежа проверяется в ЮKassa и заказ обновляется.',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'orderId', in: 'path', required: true, schema: { type: 'string' } }],
         responses: {

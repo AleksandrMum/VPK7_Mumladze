@@ -139,6 +139,37 @@ async function markPaymentFailed(payment, order) {
   });
 }
 
+async function syncOrderPayment(order) {
+  if (order.status !== 'PAYMENT_PENDING') return order;
+  const payment = await Payment.findOne({
+    where: { orderId: order.id, status: 'PENDING' },
+    order: [['createdAt', 'DESC']],
+  });
+  if (!payment || !payment.externalPaymentId) return order;
+
+  try {
+    const verified = await paymentClient.getPayment(payment.externalPaymentId);
+    if (verified.amount !== null && verified.amount !== undefined) {
+      const verifiedKopecks = Math.round(Number(verified.amount) * 100);
+      if (verifiedKopecks !== payment.amount) {
+        console.error(`Сумма платежа по заказу ${order.id} не совпадает с заказом`);
+        return order;
+      }
+    }
+    if (verified.status === 'succeeded') {
+      await markPaymentSucceeded(payment, order);
+      console.log(`Платёж по заказу ${order.id} подтверждён`);
+    } else if (verified.status === 'canceled') {
+      await markPaymentFailed(payment, order);
+    } else {
+      console.log(`Проверка платежа по заказу ${order.id}: ${verified.status}`);
+    }
+  } catch (error) {
+    console.error(`Не удалось проверить платёж по заказу ${order.id}: ${error.message}`);
+  }
+  return order;
+}
+
 function requireServiceToken(req, res) {
   const configured = process.env.X_SERVICE_TOKEN;
   const provided = req.get('X-Service-Token');
@@ -327,6 +358,7 @@ router.get('/orders/:orderId', auth, asyncHandler(async (req, res) => {
   if (!order) {
     return fail(res, 404, 'NOT_FOUND', 'Заказ не найден');
   }
+  await syncOrderPayment(order);
   return res.json(serializeOrder(order, { detailed: true }));
 }));
 
@@ -339,6 +371,10 @@ router.post('/orders/:orderId/payment', auth, asyncHandler(async (req, res) => {
   }
 
   if (order.status === 'PAYMENT_PENDING') {
+    await syncOrderPayment(order);
+    if (order.status !== 'PAYMENT_PENDING') {
+      return fail(res, 409, 'PAYMENT_NOT_ALLOWED', `Заказ уже в статусе ${order.status}`);
+    }
     const pending = await Payment.findOne({
       where: { orderId: order.id, status: 'PENDING' },
       order: [['createdAt', 'DESC']],
@@ -441,6 +477,7 @@ router.post('/orders/:orderId/cancel', auth, asyncHandler(async (req, res) => {
   if (!order) {
     return fail(res, 404, 'NOT_FOUND', 'Заказ не найден');
   }
+  await syncOrderPayment(order);
   if (!CANCELABLE_STATUSES.includes(order.status)) {
     return fail(res, 409, 'STATUS_TRANSITION_NOT_ALLOWED', `Заказ в статусе ${order.status} нельзя отменить`);
   }
