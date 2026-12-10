@@ -349,5 +349,19 @@ module.exports = {
         },
       },
     },
+    '/api/webhooks/yookassa': {
+      post: {
+        tags: ['Service'],
+        summary: 'Уведомления ЮKassa',
+        description: 'Статус проверяется через GET /v3/payments/{id}. Всегда отвечает 200.',
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { type: 'object', additionalProperties: true } } },
+        },
+        responses: {
+          200: { description: 'Уведомление обработано или проигнорировано' },
+        },
+      },
+    },
   },
 };

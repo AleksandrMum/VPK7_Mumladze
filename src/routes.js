@@ -501,3 +501,5 @@ async function paymentMockHandler(req, res, next) {
 module.exports = router;
 module.exports.paymentMockHandler = paymentMockHandler;
 module.exports.refundPaidOrder = refundPaidOrder;
+module.exports.markPaymentSucceeded = markPaymentSucceeded;
+module.exports.markPaymentFailed = markPaymentFailed;
