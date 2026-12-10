@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 
 $Key    = "$env:USERPROFILE\.ssh\serv00_deploy"
 $Remote = "Mumladze-A13@s7.serv00.com"

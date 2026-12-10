@@ -1,6 +1,6 @@
 const { randomUUID } = require('crypto');
 
-const BASE_URL = (process.env.COURIER_BASE_URL || 'https://courier-service.dielve.serv00.net').replace(/\/+$/, '');
+const BASE_URL = (process.env.COURIER_BASE_URL).replace(/\/+$/, '');
 const TIMEOUT_MS = 10000;
 
 function getToken() {
