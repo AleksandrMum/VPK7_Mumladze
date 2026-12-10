@@ -1,3 +1,5 @@
+require('dotenv').config();
+
 const express = require('express');
 const swaggerUi = require('swagger-ui-express');
 const { sequelize } = require('./src/models');
@@ -47,9 +49,22 @@ app.use((err, req, res, next) => {
       error: { code: 'VALIDATION_ERROR', message: 'Некорректный JSON' },
     });
   }
-  console.error('Ошибка:', err.message);
-  res.status(500).json({
-    error: { code: 'INTERNAL_ERROR', message: 'Внутренняя ошибка' },
+  if (err.name === 'SequelizeValidationError') {
+    return res.status(422).json({
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Некорректные данные',
+        details: err.errors.map((item) => ({ field: item.path, message: item.message })),
+      },
+    });
+  }
+  const status = Number(err.status) || 500;
+  if (status >= 500) console.error('Ошибка:', err.message);
+  res.status(status).json({
+    error: {
+      code: err.code || (status >= 500 ? 'INTERNAL_ERROR' : 'BAD_REQUEST'),
+      message: status >= 500 ? 'Внутренняя ошибка' : err.message,
+    },
   });
 });
 
