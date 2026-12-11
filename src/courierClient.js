@@ -61,12 +61,16 @@ function createDelivery(order) {
   const payload = {
     orderId: order.id,
     pickupAddress: order.pickupAddress,
-    pickupLatitude: Number(order.pickupLatitude),
-    pickupLongitude: Number(order.pickupLongitude),
     deliveryAddress: order.deliveryAddress,
     deliveryLatitude: Number(order.deliveryLatitude),
     deliveryLongitude: Number(order.deliveryLongitude),
   };
+  if (order.pickupLatitude !== null && order.pickupLatitude !== undefined) {
+    payload.pickupLatitude = Number(order.pickupLatitude);
+  }
+  if (order.pickupLongitude !== null && order.pickupLongitude !== undefined) {
+    payload.pickupLongitude = Number(order.pickupLongitude);
+  }
   return request('/api/v1/webhooks/order-ready', {
     eventId: randomUUID(),
     eventType: 'OrderReady',

@@ -1,13 +1,16 @@
-const crypto = require('crypto');
 const express = require('express');
 const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
 const {
+  User,
+  Restaurant,
   Order,
   OrderItem,
   Payment,
   sequelize,
   CANCELABLE_STATUSES,
   ORDER_STATUSES,
+  USER_ROLES,
   canTransition,
   formatMoney,
   toKopecks,
@@ -17,9 +20,14 @@ const paymentClient = require('./paymentClient');
 
 const router = express.Router();
 
+const LOGIN_PATTERN = /^[A-Za-z0-9._-]{3,32}$/;
+const PASSWORD_MIN_LENGTH = 6;
+const PASSWORD_MAX_LENGTH = 72;
+
 const ORDER_LIST_FIELDS = [
   'id',
   'status',
+  'restaurantId',
   'restaurantName',
   'deliveryAddress',
   'totalPrice',
@@ -50,11 +58,35 @@ function parseCoordinate(value, min, max) {
   return number;
 }
 
+function serializeUser(user) {
+  return {
+    id: user.id,
+    login: user.login,
+    role: user.role,
+    createdAt: user.createdAt,
+  };
+}
+
+function serializeRestaurant(restaurant) {
+  return {
+    id: restaurant.id,
+    name: restaurant.name,
+    address: restaurant.address,
+    latitude: restaurant.latitude === null || restaurant.latitude === undefined
+      ? null
+      : Number(restaurant.latitude),
+    longitude: restaurant.longitude === null || restaurant.longitude === undefined
+      ? null
+      : Number(restaurant.longitude),
+  };
+}
+
 function serializeOrder(order, { detailed = false } = {}) {
   const plain = order.get({ plain: true });
   const result = {
     id: plain.id,
     status: plain.status,
+    restaurantId: plain.restaurantId,
     restaurantName: plain.restaurantName,
     deliveryAddress: plain.deliveryAddress,
     totalPrice: formatMoney(plain.totalPrice),
@@ -67,8 +99,12 @@ function serializeOrder(order, { detailed = false } = {}) {
     result.deliveryLatitude = Number(plain.deliveryLatitude);
     result.deliveryLongitude = Number(plain.deliveryLongitude);
     result.pickupAddress = plain.pickupAddress;
-    result.pickupLatitude = Number(plain.pickupLatitude);
-    result.pickupLongitude = Number(plain.pickupLongitude);
+    result.pickupLatitude = plain.pickupLatitude === null || plain.pickupLatitude === undefined
+      ? null
+      : Number(plain.pickupLatitude);
+    result.pickupLongitude = plain.pickupLongitude === null || plain.pickupLongitude === undefined
+      ? null
+      : Number(plain.pickupLongitude);
     result.items = (plain.items || []).map((item) => ({
       id: item.id,
       name: item.name,
@@ -111,10 +147,6 @@ async function refundPaidOrder(orderId) {
     console.error(`Возврат по заказу ${orderId} не выполнен: ${error.message}`);
     return { status: 'FAILED', refundId: null };
   }
-}
-
-function publicBaseUrl() {
-  return (process.env.PUBLIC_BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
 }
 
 async function markPaymentSucceeded(payment, order) {
@@ -170,24 +202,12 @@ async function syncOrderPayment(order) {
   return order;
 }
 
-function requireServiceToken(req, res) {
-  const configured = process.env.X_SERVICE_TOKEN;
-  const provided = req.get('X-Service-Token');
-  if (!provided) {
-    fail(res, 401, 'UNAUTHORIZED', 'Не передан X-Service-Token');
-    return false;
-  }
-  if (!configured) {
-    fail(res, 503, 'SERVICE_TOKEN_NOT_CONFIGURED', 'Токен сервиса не настроен');
-    return false;
-  }
-  const a = Buffer.from(provided);
-  const b = Buffer.from(configured);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    fail(res, 403, 'FORBIDDEN', 'Неверный X-Service-Token');
-    return false;
-  }
-  return true;
+function signToken(user) {
+  return jwt.sign(
+    { sub: user.id, role: user.role, login: user.login },
+    process.env.JWT_SECRET,
+    { expiresIn: '12h' },
+  );
 }
 
 function auth(req, res, next) {
@@ -198,37 +218,168 @@ function auth(req, res, next) {
   }
   try {
     const payload = jwt.verify(token, process.env.JWT_SECRET);
-    req.customerId = payload.sub;
+    if (!payload.sub || !USER_ROLES.includes(payload.role)) {
+      return fail(res, 401, 'UNAUTHORIZED', 'Токен недействителен или истёк');
+    }
+    req.user = { id: payload.sub, role: payload.role, login: payload.login };
     return next();
   } catch (error) {
     return fail(res, 401, 'UNAUTHORIZED', 'Токен недействителен или истёк');
   }
 }
 
-router.post('/auth/login', (req, res) => {
-  const { customerId, name } = req.body || {};
-  if (!isNonEmptyString(customerId, 64)) {
-    return fail(res, 422, 'VALIDATION_ERROR', 'customerId обязателен', [
-      { field: 'customerId', message: 'Укажите строку длиной до 64 символов' },
-    ]);
+function requireRole(...roles) {
+  return (req, res, next) => {
+    if (!req.user) {
+      return fail(res, 401, 'UNAUTHORIZED', 'Требуется авторизация');
+    }
+    if (!roles.includes(req.user.role)) {
+      return fail(res, 403, 'FORBIDDEN', 'Недостаточно прав');
+    }
+    return next();
+  };
+}
+
+async function getStaffRestaurant(userId) {
+  return Restaurant.findOne({ where: { ownerUserId: userId } });
+}
+
+router.post('/auth/register', asyncHandler(async (req, res) => {
+  const body = req.body || {};
+  const details = [];
+
+  if (!isNonEmptyString(body.login, 32) || !LOGIN_PATTERN.test(body.login.trim())) {
+    details.push({
+      field: 'login',
+      message: '3-32 символа: латиница, цифры, точка, подчёркивание, дефис',
+    });
+  }
+  if (
+    typeof body.password !== 'string'
+    || body.password.length < PASSWORD_MIN_LENGTH
+    || body.password.length > PASSWORD_MAX_LENGTH
+  ) {
+    details.push({ field: 'password', message: 'Пароль от 6 до 72 символов' });
+  }
+  if (!USER_ROLES.includes(body.role)) {
+    details.push({ field: 'role', message: 'Роль должна быть CUSTOMER или STAFF' });
   }
   if (!process.env.JWT_SECRET) {
     return fail(res, 500, 'INTERNAL_ERROR', 'JWT_SECRET не настроен');
   }
-  const token = jwt.sign(
-    { sub: customerId.trim(), name: typeof name === 'string' ? name.slice(0, 100) : undefined },
-    process.env.JWT_SECRET,
-    { expiresIn: '12h' },
-  );
-  return res.json({ token, customerId: customerId.trim() });
-});
+  if (details.length) {
+    return fail(res, 422, 'VALIDATION_ERROR', 'Некорректные входные данные', details);
+  }
 
-router.post('/orders', auth, asyncHandler(async (req, res) => {
+  const login = body.login.trim();
+  const existing = await User.findOne({ where: { login } });
+  if (existing) {
+    return fail(res, 409, 'LOGIN_ALREADY_EXISTS', 'Пользователь с таким логином уже существует');
+  }
+
+  let user;
+  try {
+    user = await User.create({
+      login,
+      passwordHash: await bcrypt.hash(body.password, 10),
+      role: body.role,
+    });
+  } catch (error) {
+    if (error.name === 'SequelizeUniqueConstraintError') {
+      return fail(res, 409, 'LOGIN_ALREADY_EXISTS', 'Пользователь с таким логином уже существует');
+    }
+    throw error;
+  }
+
+  return res.status(201).json({ token: signToken(user), user: serializeUser(user) });
+}));
+
+router.post('/auth/login', asyncHandler(async (req, res) => {
+  const body = req.body || {};
+  if (!isNonEmptyString(body.login, 32) || typeof body.password !== 'string') {
+    return fail(res, 401, 'INVALID_CREDENTIALS', 'Неверный логин или пароль');
+  }
+  if (!process.env.JWT_SECRET) {
+    return fail(res, 500, 'INTERNAL_ERROR', 'JWT_SECRET не настроен');
+  }
+
+  const user = await User.findOne({ where: { login: body.login.trim() } });
+  const passwordMatches = user ? await bcrypt.compare(body.password, user.passwordHash) : false;
+  if (!user || !passwordMatches) {
+    return fail(res, 401, 'INVALID_CREDENTIALS', 'Неверный логин или пароль');
+  }
+
+  return res.json({ token: signToken(user), user: serializeUser(user) });
+}));
+
+router.post('/restaurants', auth, requireRole('STAFF'), asyncHandler(async (req, res) => {
   const body = req.body || {};
   const details = [];
 
-  if (!isNonEmptyString(body.restaurantName, 200)) {
-    details.push({ field: 'restaurantName', message: 'Обязательное поле, до 200 символов' });
+  if (!isNonEmptyString(body.name, 200)) {
+    details.push({ field: 'name', message: 'Обязательное поле, до 200 символов' });
+  }
+  if (!isNonEmptyString(body.address, 300)) {
+    details.push({ field: 'address', message: 'Обязательное поле, до 300 символов' });
+  }
+
+  let latitude = null;
+  if (body.latitude !== undefined && body.latitude !== null && body.latitude !== '') {
+    latitude = parseCoordinate(body.latitude, -90, 90);
+    if (latitude === null) details.push({ field: 'latitude', message: 'Число от -90 до 90' });
+  }
+  let longitude = null;
+  if (body.longitude !== undefined && body.longitude !== null && body.longitude !== '') {
+    longitude = parseCoordinate(body.longitude, -180, 180);
+    if (longitude === null) details.push({ field: 'longitude', message: 'Число от -180 до 180' });
+  }
+  if (details.length) {
+    return fail(res, 422, 'VALIDATION_ERROR', 'Некорректные входные данные', details);
+  }
+
+  const existing = await getStaffRestaurant(req.user.id);
+  if (existing) {
+    return fail(res, 409, 'RESTAURANT_ALREADY_EXISTS', 'У сотрудника уже есть ресторан');
+  }
+
+  let restaurant;
+  try {
+    restaurant = await Restaurant.create({
+      name: body.name.trim(),
+      address: body.address.trim(),
+      latitude,
+      longitude,
+      ownerUserId: req.user.id,
+    });
+  } catch (error) {
+    if (error.name === 'SequelizeUniqueConstraintError') {
+      return fail(res, 409, 'RESTAURANT_ALREADY_EXISTS', 'Ресторан с таким названием уже существует');
+    }
+    throw error;
+  }
+
+  return res.status(201).json(serializeRestaurant(restaurant));
+}));
+
+router.get('/restaurants', auth, asyncHandler(async (req, res) => {
+  const restaurants = await Restaurant.findAll({ order: [['name', 'ASC']] });
+  return res.json({ items: restaurants.map(serializeRestaurant) });
+}));
+
+router.get('/restaurants/me', auth, requireRole('STAFF'), asyncHandler(async (req, res) => {
+  const restaurant = await getStaffRestaurant(req.user.id);
+  if (!restaurant) {
+    return fail(res, 404, 'RESTAURANT_NOT_FOUND', 'Ресторан не найден');
+  }
+  return res.json(serializeRestaurant(restaurant));
+}));
+
+router.post('/orders', auth, requireRole('CUSTOMER'), asyncHandler(async (req, res) => {
+  const body = req.body || {};
+  const details = [];
+
+  if (!isNonEmptyString(body.restaurantId, 64)) {
+    details.push({ field: 'restaurantId', message: 'Обязательное поле' });
   }
   if (!isNonEmptyString(body.deliveryAddress, 300)) {
     details.push({ field: 'deliveryAddress', message: 'Обязательное поле, до 300 символов' });
@@ -241,30 +392,6 @@ router.post('/orders', auth, asyncHandler(async (req, res) => {
   if (deliveryLongitude === null) {
     details.push({ field: 'deliveryLongitude', message: 'Число от -180 до 180' });
   }
-
-  const pickupAddress = isNonEmptyString(body.pickupAddress, 300)
-    ? body.pickupAddress.trim()
-    : (process.env.PICKUP_ADDRESS || '').trim();
-  const pickupLatitude = parseCoordinate(
-    body.pickupLatitude !== undefined ? body.pickupLatitude : process.env.PICKUP_LATITUDE,
-    -90,
-    90,
-  );
-  const pickupLongitude = parseCoordinate(
-    body.pickupLongitude !== undefined ? body.pickupLongitude : process.env.PICKUP_LONGITUDE,
-    -180,
-    180,
-  );
-  if (!pickupAddress) {
-    details.push({ field: 'pickupAddress', message: 'Не задан адрес ресторана' });
-  }
-  if (pickupLatitude === null) {
-    details.push({ field: 'pickupLatitude', message: 'Число от -90 до 90' });
-  }
-  if (pickupLongitude === null) {
-    details.push({ field: 'pickupLongitude', message: 'Число от -180 до 180' });
-  }
-
   if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > 50) {
     details.push({ field: 'items', message: 'Передайте от 1 до 50 позиций' });
   }
@@ -294,15 +421,21 @@ router.post('/orders', auth, asyncHandler(async (req, res) => {
     return fail(res, 422, 'VALIDATION_ERROR', 'Некорректные входные данные', details);
   }
 
+  const restaurant = await Restaurant.findByPk(body.restaurantId);
+  if (!restaurant) {
+    return fail(res, 404, 'RESTAURANT_NOT_FOUND', 'Ресторан не найден');
+  }
+
   const totalPrice = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
   const order = await sequelize.transaction(async (t) => {
     const created = await Order.create({
-      customerId: req.customerId,
-      restaurantName: body.restaurantName.trim(),
-      pickupAddress,
-      pickupLatitude,
-      pickupLongitude,
+      customerId: req.user.id,
+      restaurantId: restaurant.id,
+      restaurantName: restaurant.name,
+      pickupAddress: restaurant.address,
+      pickupLatitude: restaurant.latitude,
+      pickupLongitude: restaurant.longitude,
       deliveryAddress: body.deliveryAddress.trim(),
       deliveryLatitude,
       deliveryLongitude,
@@ -323,10 +456,10 @@ router.post('/orders', auth, asyncHandler(async (req, res) => {
   });
 }));
 
-router.get('/orders', auth, asyncHandler(async (req, res) => {
+router.get('/orders', auth, requireRole('CUSTOMER'), asyncHandler(async (req, res) => {
   const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
   const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 20));
-  const where = { customerId: req.customerId };
+  const where = { customerId: req.user.id };
   if (req.query.status !== undefined) {
     if (!ORDER_STATUSES.includes(req.query.status)) {
       return fail(res, 422, 'VALIDATION_ERROR', 'Некорректный status');
@@ -350,9 +483,9 @@ router.get('/orders', auth, asyncHandler(async (req, res) => {
   });
 }));
 
-router.get('/orders/:orderId', auth, asyncHandler(async (req, res) => {
+router.get('/orders/:orderId', auth, requireRole('CUSTOMER'), asyncHandler(async (req, res) => {
   const order = await Order.findOne({
-    where: { id: req.params.orderId, customerId: req.customerId },
+    where: { id: req.params.orderId, customerId: req.user.id },
     include: [{ model: OrderItem, as: 'items' }],
   });
   if (!order) {
@@ -362,9 +495,41 @@ router.get('/orders/:orderId', auth, asyncHandler(async (req, res) => {
   return res.json(serializeOrder(order, { detailed: true }));
 }));
 
-router.post('/orders/:orderId/payment', auth, asyncHandler(async (req, res) => {
+router.get('/staff/orders', auth, requireRole('STAFF'), asyncHandler(async (req, res) => {
+  const restaurant = await getStaffRestaurant(req.user.id);
+  if (!restaurant) {
+    return fail(res, 404, 'RESTAURANT_NOT_FOUND', 'Ресторан не найден');
+  }
+
+  const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+  const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 20));
+  const where = { restaurantId: restaurant.id };
+  if (req.query.status !== undefined) {
+    if (!ORDER_STATUSES.includes(req.query.status)) {
+      return fail(res, 422, 'VALIDATION_ERROR', 'Некорректный status');
+    }
+    where.status = req.query.status;
+  }
+
+  const { rows, count } = await Order.findAndCountAll({
+    where,
+    include: [{ model: OrderItem, as: 'items' }],
+    order: [['createdAt', 'DESC']],
+    limit,
+    offset: (page - 1) * limit,
+  });
+
+  return res.json({
+    items: rows.map((order) => serializeOrder(order, { detailed: true })),
+    total: count,
+    page,
+    limit,
+  });
+}));
+
+router.post('/orders/:orderId/payment', auth, requireRole('CUSTOMER'), asyncHandler(async (req, res) => {
   const order = await Order.findOne({
-    where: { id: req.params.orderId, customerId: req.customerId },
+    where: { id: req.params.orderId, customerId: req.user.id },
   });
   if (!order) {
     return fail(res, 404, 'NOT_FOUND', 'Заказ не найден');
@@ -430,21 +595,33 @@ router.post('/orders/:orderId/payment', auth, asyncHandler(async (req, res) => {
   }
 }));
 
-router.post('/orders/:orderId/cooking', asyncHandler(async (req, res) => {
-  if (!requireServiceToken(req, res)) return undefined;
+router.post('/orders/:orderId/cooking', auth, requireRole('STAFF'), asyncHandler(async (req, res) => {
+  const restaurant = await getStaffRestaurant(req.user.id);
+  if (!restaurant) {
+    return fail(res, 403, 'FORBIDDEN', 'Сначала создайте ресторан');
+  }
   const order = await Order.findByPk(req.params.orderId);
   if (!order) {
     return fail(res, 404, 'NOT_FOUND', 'Заказ не найден');
+  }
+  if (order.restaurantId !== restaurant.id) {
+    return fail(res, 403, 'FORBIDDEN', 'Заказ другого ресторана');
   }
   await transition(order, 'COOKING');
   return res.json({ id: order.id, status: order.status });
 }));
 
-router.post('/orders/:orderId/ready', asyncHandler(async (req, res) => {
-  if (!requireServiceToken(req, res)) return undefined;
+router.post('/orders/:orderId/ready', auth, requireRole('STAFF'), asyncHandler(async (req, res) => {
+  const restaurant = await getStaffRestaurant(req.user.id);
+  if (!restaurant) {
+    return fail(res, 403, 'FORBIDDEN', 'Сначала создайте ресторан');
+  }
   const order = await Order.findByPk(req.params.orderId);
   if (!order) {
     return fail(res, 404, 'NOT_FOUND', 'Заказ не найден');
+  }
+  if (order.restaurantId !== restaurant.id) {
+    return fail(res, 403, 'FORBIDDEN', 'Заказ другого ресторана');
   }
 
   if (order.status === 'COOKING') {
@@ -470,9 +647,9 @@ router.post('/orders/:orderId/ready', asyncHandler(async (req, res) => {
   }
 }));
 
-router.post('/orders/:orderId/cancel', auth, asyncHandler(async (req, res) => {
+router.post('/orders/:orderId/cancel', auth, requireRole('CUSTOMER'), asyncHandler(async (req, res) => {
   const order = await Order.findOne({
-    where: { id: req.params.orderId, customerId: req.customerId },
+    where: { id: req.params.orderId, customerId: req.user.id },
   });
   if (!order) {
     return fail(res, 404, 'NOT_FOUND', 'Заказ не найден');
