@@ -410,6 +410,7 @@ module.exports = {
       post: {
         tags: ['Orders'],
         summary: 'Отменить свой заказ (только CUSTOMER)',
+        description: 'Отмена разрешена только из CREATED, PAYMENT_PENDING, PAYMENT_FAILED и PAID. После COOKING отмена через API запрещена.',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'orderId', in: 'path', required: true, schema: { type: 'string' } }],
         responses: {

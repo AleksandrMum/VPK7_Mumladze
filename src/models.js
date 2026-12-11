@@ -46,9 +46,6 @@ const CANCELABLE_STATUSES = [
   'PAYMENT_PENDING',
   'PAYMENT_FAILED',
   'PAID',
-  'COOKING',
-  'READY',
-  'DELIVERY_REQUESTED',
 ];
 
 function canTransition(from, to) {
