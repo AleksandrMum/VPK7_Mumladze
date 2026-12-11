@@ -3,162 +3,167 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FoodDelivery — заказы</title>
-<style>
-  body {
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-    font-size: 15px;
-    line-height: 1.45;
-    color: #111;
-    background: #fff;
-    margin: 0 auto;
-    padding: 16px;
-    max-width: 900px;
-  }
-  header { border-bottom: 1px solid #111; padding-bottom: 8px; margin-bottom: 16px; }
-  h1 { font-size: 20px; margin: 0 0 4px; }
-  h2 { font-size: 17px; margin: 20px 0 8px; }
-  h3 { font-size: 15px; margin: 12px 0 6px; }
-  section { margin-bottom: 20px; }
-  fieldset { border: 1px solid #111; padding: 10px; margin: 0 0 12px; }
-  legend { padding: 0 4px; }
-  label { display: block; margin-bottom: 8px; }
-  label span { display: block; margin-bottom: 2px; }
-  input, select {
-    font: inherit;
-    box-sizing: border-box;
-    width: 100%;
-    padding: 5px 6px;
-    border: 1px solid #111;
-    border-radius: 0;
-    background: #fff;
-    color: #111;
-  }
-  input[type="checkbox"] { width: auto; }
-  table { border-collapse: collapse; width: 100%; margin: 8px 0; }
-  th, td { border: 1px solid #111; padding: 4px 6px; text-align: left; vertical-align: top; }
-  th { font-weight: 600; }
-  td input { padding: 3px 4px; }
-  button {
-    font: inherit;
-    padding: 5px 12px;
-    border: 1px solid #111;
-    border-radius: 0;
-    background: #fff;
-    color: #111;
-    cursor: pointer;
-  }
-  button:hover { background: #eee; }
-  button:disabled { color: #777; border-color: #777; cursor: default; background: #fff; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
-  .grid { display: flex; gap: 10px; flex-wrap: wrap; }
-  .grid > label { flex: 1 1 220px; }
-  .muted { color: #555; }
-  .small { font-size: 13px; }
-  #message { min-height: 20px; margin-bottom: 10px; }
-  #message.error { border-left: 3px solid #111; padding-left: 8px; }
-  dl { margin: 0; }
-  dt { font-weight: 600; margin-top: 6px; }
-  dd { margin: 0 0 2px 0; }
-  [hidden] { display: none !important; }
-</style>
+<title>Order Service</title>
 </head>
 <body>
-<header>
-  <h1>FoodDelivery — заказы</h1>
-  <div id="auth-line" class="row" hidden>
-    <span id="who" class="muted"></span>
-    <button type="button" id="logout-button">Выйти</button>
-  </div>
-</header>
-
+<h1>Order Service</h1>
 <div id="message" role="alert"></div>
 
-<section id="login-view">
-  <h2>Вход заказчика</h2>
+<section id="auth-section">
+  <h2>Регистрация</h2>
+  <form id="register-form">
+    <p>
+      <label>Логин<br>
+        <input id="register-login" name="login" maxlength="32" required>
+      </label>
+    </p>
+    <p>
+      <label>Пароль<br>
+        <input id="register-password" name="password" type="password" minlength="6" maxlength="72" required>
+      </label>
+    </p>
+    <p>
+      <label>Роль<br>
+        <select id="register-role" name="role">
+          <option value="CUSTOMER">Клиент</option>
+          <option value="STAFF">Сотрудник</option>
+        </select>
+      </label>
+    </p>
+    <button type="submit">Зарегистрироваться</button>
+  </form>
+
+  <h2>Вход</h2>
   <form id="login-form">
-    <label><span>Идентификатор заказчика</span>
-      <input id="customer-id" name="customerId" value="demo-customer" maxlength="64" required>
-    </label>
+    <p>
+      <label>Логин<br>
+        <input id="login-login" name="login" maxlength="32" required>
+      </label>
+    </p>
+    <p>
+      <label>Пароль<br>
+        <input id="login-password" name="password" type="password" required>
+      </label>
+    </p>
     <button type="submit">Войти</button>
   </form>
-  <p class="muted small">Демонстрационный вход: пароль не требуется.</p>
 </section>
 
-<section id="main-view" hidden>
-  <p><a href="/api-docs" target="_blank" rel="noopener">Swagger UI</a></p>
+<section id="app-section" hidden>
+  <p>
+    <span id="current-user"></span>
+    <button type="button" id="logout-button">Выйти</button>
+    <a href="/api-docs" target="_blank" rel="noopener">Swagger UI</a>
+  </p>
 
-  <section>
+  <div id="customer-view" hidden>
     <h2>Новый заказ</h2>
-    <form id="create-form">
-      <div class="grid">
-        <label><span>Ресторан</span><input id="restaurant-name" maxlength="200" required></label>
-        <label><span>Адрес доставки</span><input id="delivery-address" maxlength="300" required></label>
-      </div>
-      <div class="grid">
-        <label><span>Широта доставки</span><input id="delivery-lat" type="number" step="0.000001" min="-90" max="90" required></label>
-        <label><span>Долгота доставки</span><input id="delivery-lon" type="number" step="0.000001" min="-180" max="180" required></label>
-      </div>
-      <details>
-        <summary class="muted">Координаты ресторана (необязательно)</summary>
-        <div class="grid">
-          <label><span>Адрес ресторана</span><input id="pickup-address" maxlength="300"></label>
-          <label><span>Широта ресторана</span><input id="pickup-lat" type="number" step="0.000001" min="-90" max="90"></label>
-          <label><span>Долгота ресторана</span><input id="pickup-lon" type="number" step="0.000001" min="-180" max="180"></label>
-        </div>
-      </details>
+    <form id="create-order-form">
+      <p>
+        <label>Ресторан<br>
+          <select id="restaurant-select" required></select>
+        </label>
+      </p>
+      <p>
+        <label>Адрес доставки<br>
+          <input id="delivery-address" maxlength="300" required>
+        </label>
+      </p>
+      <p>
+        <label>Широта доставки<br>
+          <input id="delivery-latitude" type="number" step="0.000001" min="-90" max="90" required>
+        </label>
+      </p>
+      <p>
+        <label>Долгота доставки<br>
+          <input id="delivery-longitude" type="number" step="0.000001" min="-180" max="180" required>
+        </label>
+      </p>
 
-      <h3>Состав заказа</h3>
+      <h3>Позиции</h3>
       <table>
         <thead>
           <tr><th>Название</th><th>Количество</th><th>Цена, RUB</th><th></th></tr>
         </thead>
         <tbody id="items-body"></tbody>
       </table>
-      <button type="button" id="add-item-button">Добавить позицию</button>
-      <div class="row">
-        <button type="submit">Создать заказ</button>
-      </div>
+      <p><button type="button" id="add-item-button">Добавить позицию</button></p>
+      <p><button type="submit">Создать заказ</button></p>
     </form>
-  </section>
 
-  <section>
     <h2>Мои заказы</h2>
-    <div class="row">
-      <button type="button" id="refresh-button">Обновить</button>
-    </div>
+    <p><button type="button" id="refresh-orders-button">Обновить</button></p>
     <table>
       <thead>
-        <tr><th>Создан</th><th>Ресторан</th><th>Статус</th><th>Сумма, RUB</th><th></th></tr>
+        <tr><th>Заказ</th><th>Ресторан</th><th>Статус</th><th>Сумма, RUB</th><th>Действия</th></tr>
       </thead>
       <tbody id="orders-body"></tbody>
     </table>
-    <p id="orders-empty" class="muted" hidden>Заказов пока нет.</p>
-  </section>
+  </div>
 
-  <section id="detail-section" hidden>
-    <h2>Заказ <span id="detail-number"></span></h2>
-    <dl id="detail-list"></dl>
-    <h3>Состав</h3>
-    <table>
-      <thead>
-        <tr><th>Название</th><th>Количество</th><th>Цена, RUB</th><th>Сумма, RUB</th></tr>
-      </thead>
-      <tbody id="detail-items"></tbody>
-    </table>
-    <div class="row">
-      <button type="button" id="pay-button">Оплатить</button>
-      <button type="button" id="cancel-button">Отменить заказ</button>
-      <button type="button" id="close-button">Закрыть</button>
+  <div id="staff-view" hidden>
+    <div id="restaurant-create-block">
+      <h2>Создание ресторана</h2>
+      <form id="restaurant-form">
+        <p>
+          <label>Название<br>
+            <input id="restaurant-name" maxlength="200" required>
+          </label>
+        </p>
+        <p>
+          <label>Адрес<br>
+            <input id="restaurant-address" maxlength="300" required>
+          </label>
+        </p>
+        <p>
+          <label>Широта (необязательно)<br>
+            <input id="restaurant-latitude" type="number" step="0.000001" min="-90" max="90">
+          </label>
+        </p>
+        <p>
+          <label>Долгота (необязательно)<br>
+            <input id="restaurant-longitude" type="number" step="0.000001" min="-180" max="180">
+          </label>
+        </p>
+        <button type="submit">Создать ресторан</button>
+      </form>
     </div>
-    <p><a id="pay-link" target="_blank" rel="noopener" hidden>Ссылка на оплату</a></p>
-  </section>
+
+    <div id="staff-orders-block" hidden>
+      <p>Ресторан: <strong id="staff-restaurant-name"></strong>, <span id="staff-restaurant-address"></span></p>
+      <h2>Заказы ресторана</h2>
+      <p>
+        <label>Статус
+          <select id="staff-status-filter">
+            <option value="">Все</option>
+            <option value="CREATED">CREATED</option>
+            <option value="PAYMENT_PENDING">PAYMENT_PENDING</option>
+            <option value="PAID">PAID</option>
+            <option value="COOKING">COOKING</option>
+            <option value="READY">READY</option>
+            <option value="DELIVERY_REQUESTED">DELIVERY_REQUESTED</option>
+            <option value="DELIVERING">DELIVERING</option>
+            <option value="DELIVERED">DELIVERED</option>
+            <option value="CANCELLED">CANCELLED</option>
+            <option value="PAYMENT_FAILED">PAYMENT_FAILED</option>
+          </select>
+        </label>
+        <button type="button" id="refresh-staff-orders-button">Обновить</button>
+      </p>
+      <table>
+        <thead>
+          <tr><th>Заказ</th><th>Статус</th><th>Адрес доставки</th><th>Сумма, RUB</th><th>Позиции</th><th>Действия</th></tr>
+        </thead>
+        <tbody id="staff-orders-body"></tbody>
+      </table>
+    </div>
+  </div>
 </section>
 
 <script>
 (function () {
   var TOKEN_KEY = 'orderServiceToken';
-  var CUSTOMER_KEY = 'orderServiceCustomer';
+  var USER_KEY = 'orderServiceUser';
 
   var CANCELABLE = ['CREATED', 'PAYMENT_PENDING', 'PAYMENT_FAILED', 'PAID', 'COOKING', 'READY', 'DELIVERY_REQUESTED'];
   var PAYABLE = ['CREATED', 'PAYMENT_FAILED'];
@@ -177,48 +182,64 @@
 
   var state = {
     token: localStorage.getItem(TOKEN_KEY) || '',
-    customerId: localStorage.getItem(CUSTOMER_KEY) || '',
+    user: null,
+    restaurants: [],
     orders: [],
-    current: null,
-    pendingOrderId: new URLSearchParams(window.location.search).get('orderId') || '',
-    isReturnPage: window.location.pathname === '/payment/return'
+    staffOrders: [],
+    staffRestaurant: null,
+    returnOrderId: new URLSearchParams(window.location.search).get('orderId') || ''
   };
+
+  try {
+    state.user = JSON.parse(localStorage.getItem(USER_KEY) || 'null');
+  } catch (error) {
+    state.user = null;
+  }
 
   var el = {
     message: document.getElementById('message'),
-    loginView: document.getElementById('login-view'),
+    authSection: document.getElementById('auth-section'),
+    appSection: document.getElementById('app-section'),
+    registerForm: document.getElementById('register-form'),
+    registerLogin: document.getElementById('register-login'),
+    registerPassword: document.getElementById('register-password'),
+    registerRole: document.getElementById('register-role'),
     loginForm: document.getElementById('login-form'),
-    customerId: document.getElementById('customer-id'),
-    mainView: document.getElementById('main-view'),
-    authLine: document.getElementById('auth-line'),
-    who: document.getElementById('who'),
+    loginLogin: document.getElementById('login-login'),
+    loginPassword: document.getElementById('login-password'),
+    currentUser: document.getElementById('current-user'),
     logout: document.getElementById('logout-button'),
-    createForm: document.getElementById('create-form'),
-    restaurant: document.getElementById('restaurant-name'),
-    address: document.getElementById('delivery-address'),
-    lat: document.getElementById('delivery-lat'),
-    lon: document.getElementById('delivery-lon'),
-    pickupAddress: document.getElementById('pickup-address'),
-    pickupLat: document.getElementById('pickup-lat'),
-    pickupLon: document.getElementById('pickup-lon'),
+    customerView: document.getElementById('customer-view'),
+    staffView: document.getElementById('staff-view'),
+    restaurantSelect: document.getElementById('restaurant-select'),
+    deliveryAddress: document.getElementById('delivery-address'),
+    deliveryLatitude: document.getElementById('delivery-latitude'),
+    deliveryLongitude: document.getElementById('delivery-longitude'),
     itemsBody: document.getElementById('items-body'),
     addItem: document.getElementById('add-item-button'),
+    createOrderForm: document.getElementById('create-order-form'),
     ordersBody: document.getElementById('orders-body'),
-    ordersEmpty: document.getElementById('orders-empty'),
-    refresh: document.getElementById('refresh-button'),
-    detail: document.getElementById('detail-section'),
-    detailNumber: document.getElementById('detail-number'),
-    detailList: document.getElementById('detail-list'),
-    detailItems: document.getElementById('detail-items'),
-    payButton: document.getElementById('pay-button'),
-    cancelButton: document.getElementById('cancel-button'),
-    closeButton: document.getElementById('close-button'),
-    payLink: document.getElementById('pay-link')
+    refreshOrders: document.getElementById('refresh-orders-button'),
+    restaurantCreateBlock: document.getElementById('restaurant-create-block'),
+    restaurantForm: document.getElementById('restaurant-form'),
+    restaurantName: document.getElementById('restaurant-name'),
+    restaurantAddress: document.getElementById('restaurant-address'),
+    restaurantLatitude: document.getElementById('restaurant-latitude'),
+    restaurantLongitude: document.getElementById('restaurant-longitude'),
+    staffOrdersBlock: document.getElementById('staff-orders-block'),
+    staffRestaurantName: document.getElementById('staff-restaurant-name'),
+    staffRestaurantAddress: document.getElementById('staff-restaurant-address'),
+    staffStatusFilter: document.getElementById('staff-status-filter'),
+    staffOrdersBody: document.getElementById('staff-orders-body'),
+    refreshStaffOrders: document.getElementById('refresh-staff-orders-button')
   };
 
   function showMessage(text, isError) {
-    el.message.textContent = text || '';
-    el.message.className = isError ? 'error' : '';
+    el.message.textContent = text ? (isError ? 'Ошибка: ' + text : text) : '';
+  }
+
+  function clearMessage() {
+    showMessage('');
   }
 
   function statusText(status) {
@@ -255,29 +276,64 @@
     return data;
   }
 
-  function setAuthView() {
-    var loggedIn = Boolean(state.token);
-    el.loginView.hidden = loggedIn;
-    el.mainView.hidden = !loggedIn;
-    el.authLine.hidden = !loggedIn;
-    el.who.textContent = loggedIn ? 'Заказчик: ' + state.customerId : '';
+  function setAuth(data) {
+    state.token = data.token;
+    state.user = data.user;
+    localStorage.setItem(TOKEN_KEY, state.token);
+    localStorage.setItem(USER_KEY, JSON.stringify(state.user));
   }
 
   function logout() {
     state.token = '';
-    state.customerId = '';
+    state.user = null;
     state.orders = [];
-    state.current = null;
+    state.restaurants = [];
+    state.staffRestaurant = null;
     localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(CUSTOMER_KEY);
-    el.customerId.value = 'demo-customer';
-    el.detail.hidden = true;
-    setAuthView();
+    localStorage.removeItem(USER_KEY);
+    el.appSection.hidden = true;
+    el.authSection.hidden = false;
+    el.customerView.hidden = true;
+    el.staffView.hidden = true;
+    el.currentUser.textContent = '';
+    clearMessage();
+  }
+
+  function renderAuthState() {
+    var loggedIn = Boolean(state.token && state.user);
+    el.authSection.hidden = loggedIn;
+    el.appSection.hidden = !loggedIn;
+    if (!loggedIn) return;
+    el.currentUser.textContent = state.user.login + ' (' + state.user.role + ')';
+    var isCustomer = state.user.role === 'CUSTOMER';
+    el.customerView.hidden = !isCustomer;
+    el.staffView.hidden = isCustomer;
+  }
+
+  function fillRestaurantSelect() {
+    el.restaurantSelect.textContent = '';
+    var placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = 'Выберите ресторан';
+    el.restaurantSelect.appendChild(placeholder);
+    state.restaurants.forEach(function (restaurant) {
+      var option = document.createElement('option');
+      option.value = restaurant.id;
+      option.textContent = restaurant.name + ' — ' + restaurant.address;
+      el.restaurantSelect.appendChild(option);
+    });
+  }
+
+  async function loadRestaurants() {
+    var data = await api('/api/restaurants');
+    state.restaurants = data.items || [];
+    fillRestaurantSelect();
   }
 
   function addItemRow(item) {
     var values = item || { name: '', quantity: 1, price: '' };
     var row = document.createElement('tr');
+
     var nameCell = document.createElement('td');
     var nameInput = document.createElement('input');
     nameInput.className = 'item-name';
@@ -321,9 +377,8 @@
   }
 
   function readItems() {
-    var rows = el.itemsBody.querySelectorAll('tr');
     var items = [];
-    rows.forEach(function (row) {
+    el.itemsBody.querySelectorAll('tr').forEach(function (row) {
       var name = row.querySelector('.item-name').value.trim();
       var quantity = Number(row.querySelector('.item-quantity').value);
       var price = row.querySelector('.item-price').value.trim();
@@ -333,210 +388,287 @@
     return items;
   }
 
-  function renderOrders() {
-    el.ordersBody.textContent = '';
-    el.ordersEmpty.hidden = state.orders.length > 0;
-    state.orders.forEach(function (order) {
-      var row = document.createElement('tr');
-      [formatDate(order.createdAt), order.restaurantName, statusText(order.status), order.totalPrice].forEach(function (value) {
-        var cell = document.createElement('td');
-        cell.textContent = value;
-        row.appendChild(cell);
-      });
-      var actionCell = document.createElement('td');
-      var button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = 'Открыть';
-      button.addEventListener('click', function () { openOrder(order.id); });
-      actionCell.appendChild(button);
-      row.appendChild(actionCell);
-      el.ordersBody.appendChild(row);
-    });
+  function actionButton(text, handler) {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = text;
+    button.addEventListener('click', handler);
+    return button;
   }
 
-  function detailRow(label, value) {
-    var dt = document.createElement('dt');
-    dt.textContent = label;
-    var dd = document.createElement('dd');
-    dd.textContent = value === null || value === undefined || value === '' ? '—' : value;
-    el.detailList.appendChild(dt);
-    el.detailList.appendChild(dd);
-  }
-
-  function renderDetail(order) {
-    el.detail.hidden = false;
-    el.detailNumber.textContent = order.id;
-    el.detailList.textContent = '';
-    detailRow('Статус', statusText(order.status));
-    detailRow('Ресторан', order.restaurantName);
-    detailRow('Адрес доставки', order.deliveryAddress);
-    detailRow('Координаты доставки', order.deliveryLatitude + ', ' + order.deliveryLongitude);
-    detailRow('Адрес ресторана', order.pickupAddress);
-    detailRow('Сумма', order.totalPrice + ' RUB');
-    detailRow('Курьер', order.courierId);
-    detailRow('Доставка', order.deliveryId);
-    detailRow('Создан', formatDate(order.createdAt));
-    detailRow('Обновлён', formatDate(order.updatedAt));
-
-    el.detailItems.textContent = '';
-    (order.items || []).forEach(function (item) {
-      var row = document.createElement('tr');
-      [item.name, item.quantity, item.price, (Number(item.price) * item.quantity).toFixed(2)].forEach(function (value) {
-        var cell = document.createElement('td');
-        cell.textContent = value;
-        row.appendChild(cell);
-      });
-      el.detailItems.appendChild(row);
-    });
-
-    el.payButton.hidden = PAYABLE.indexOf(order.status) === -1;
-    el.cancelButton.hidden = CANCELABLE.indexOf(order.status) === -1;
-    el.payLink.hidden = true;
-    el.payLink.removeAttribute('href');
-  }
-
-  async function loadOrders() {
-    var data = await api('/api/orders?limit=50');
-    state.orders = data.items || [];
-    renderOrders();
-  }
-
-  async function openOrder(orderId) {
+  async function payOrder(orderId) {
     try {
-      var order = await api('/api/orders/' + encodeURIComponent(orderId));
-      state.current = order;
-      renderDetail(order);
-      if (state.isReturnPage) {
-        showMessage('Статус оплаты обновлён: ' + statusText(order.status), false);
-        window.history.replaceState({}, '', '/payment/return?orderId=' + encodeURIComponent(orderId));
+      var payment = await api('/api/orders/' + encodeURIComponent(orderId) + '/payment', { method: 'POST' });
+      if (payment.confirmationUrl) {
+        window.location.assign(payment.confirmationUrl);
+        return;
       }
-      el.detail.scrollIntoView({ block: 'start' });
+      showMessage('Платёж создан, статус: ' + statusText(payment.status), false);
+      await loadCustomerOrders();
     } catch (error) {
       showMessage(error.message, true);
     }
   }
+
+  async function cancelOrder(orderId) {
+    if (!window.confirm('Отменить заказ ' + orderId + '?')) return;
+    try {
+      var result = await api('/api/orders/' + encodeURIComponent(orderId) + '/cancel', { method: 'POST' });
+      var text = 'Заказ отменён.';
+      if (result.refund === 'SUCCEEDED') text += ' Возврат выполнен.';
+      if (result.refund === 'FAILED') text += ' Возврат не выполнен.';
+      showMessage(text, result.refund === 'FAILED');
+      await loadCustomerOrders();
+    } catch (error) {
+      showMessage(error.message, true);
+    }
+  }
+
+  function renderCustomerOrders() {
+    el.ordersBody.textContent = '';
+    state.orders.forEach(function (order) {
+      var row = document.createElement('tr');
+      [order.id, order.restaurantName, statusText(order.status), order.totalPrice].forEach(function (value) {
+        var cell = document.createElement('td');
+        cell.textContent = value;
+        row.appendChild(cell);
+      });
+
+      var actions = document.createElement('td');
+      if (PAYABLE.indexOf(order.status) !== -1) {
+        actions.appendChild(actionButton('Оплатить', function () { payOrder(order.id); }));
+      }
+      if (CANCELABLE.indexOf(order.status) !== -1) {
+        actions.appendChild(actionButton('Отменить', function () { cancelOrder(order.id); }));
+      }
+      row.appendChild(actions);
+      el.ordersBody.appendChild(row);
+    });
+    if (!state.orders.length) {
+      var emptyRow = document.createElement('tr');
+      var emptyCell = document.createElement('td');
+      emptyCell.colSpan = 5;
+      emptyCell.textContent = 'Заказов нет';
+      emptyRow.appendChild(emptyCell);
+      el.ordersBody.appendChild(emptyRow);
+    }
+  }
+
+  async function loadCustomerOrders() {
+    var data = await api('/api/orders?limit=50');
+    state.orders = data.items || [];
+    renderCustomerOrders();
+    if (state.returnOrderId) {
+      var order = state.orders.find(function (item) { return item.id === state.returnOrderId; });
+      if (order) {
+        showMessage('Статус заказа: ' + statusText(order.status), false);
+      }
+      state.returnOrderId = '';
+    }
+  }
+
+  function renderStaffRestaurant() {
+    var hasRestaurant = Boolean(state.staffRestaurant);
+    el.restaurantCreateBlock.hidden = hasRestaurant;
+    el.staffOrdersBlock.hidden = !hasRestaurant;
+    if (!hasRestaurant) return;
+    el.staffRestaurantName.textContent = state.staffRestaurant.name;
+    el.staffRestaurantAddress.textContent = state.staffRestaurant.address;
+  }
+
+  async function loadStaffRestaurant() {
+    try {
+      state.staffRestaurant = await api('/api/restaurants/me');
+    } catch (error) {
+      if (error.status === 404) {
+        state.staffRestaurant = null;
+      } else {
+        throw error;
+      }
+    }
+    renderStaffRestaurant();
+  }
+
+  async function staffAction(orderId, action) {
+    try {
+      var result = await api('/api/orders/' + encodeURIComponent(orderId) + '/' + action, { method: 'POST' });
+      var text = 'Статус: ' + statusText(result.status);
+      if (result.deliveryId) text += ', доставка ' + result.deliveryId;
+      showMessage(text, false);
+      await loadStaffOrders();
+    } catch (error) {
+      showMessage(error.message, true);
+    }
+  }
+
+  function renderStaffOrders() {
+    el.staffOrdersBody.textContent = '';
+    state.staffOrders.forEach(function (order) {
+      var row = document.createElement('tr');
+      var itemsText = (order.items || []).map(function (item) {
+        return item.name + ' x' + item.quantity + ' = ' + item.price;
+      }).join('; ');
+
+      [order.id, statusText(order.status), order.deliveryAddress, order.totalPrice, itemsText].forEach(function (value) {
+        var cell = document.createElement('td');
+        cell.textContent = value;
+        row.appendChild(cell);
+      });
+
+      var actions = document.createElement('td');
+      if (order.status === 'PAID') {
+        actions.appendChild(actionButton('В готовку', function () { staffAction(order.id, 'cooking'); }));
+      }
+      if (order.status === 'COOKING' || (order.status === 'READY' && !order.deliveryId)) {
+        actions.appendChild(actionButton('Готов', function () { staffAction(order.id, 'ready'); }));
+      }
+      row.appendChild(actions);
+      el.staffOrdersBody.appendChild(row);
+    });
+    if (!state.staffOrders.length) {
+      var emptyRow = document.createElement('tr');
+      var emptyCell = document.createElement('td');
+      emptyCell.colSpan = 6;
+      emptyCell.textContent = 'Заказов нет';
+      emptyRow.appendChild(emptyCell);
+      el.staffOrdersBody.appendChild(emptyRow);
+    }
+  }
+
+  async function loadStaffOrders() {
+    if (!state.staffRestaurant) {
+      state.staffOrders = [];
+      renderStaffOrders();
+      return;
+    }
+    var query = '/api/staff/orders?limit=50';
+    if (el.staffStatusFilter.value) {
+      query += '&status=' + encodeURIComponent(el.staffStatusFilter.value);
+    }
+    var data = await api(query);
+    state.staffOrders = data.items || [];
+    renderStaffOrders();
+  }
+
+  async function enterApp() {
+    renderAuthState();
+    if (!state.user) return;
+    try {
+      if (state.user.role === 'CUSTOMER') {
+        await loadRestaurants();
+        await loadCustomerOrders();
+      } else {
+        await loadStaffRestaurant();
+        if (state.staffRestaurant) await loadStaffOrders();
+      }
+    } catch (error) {
+      showMessage(error.message, true);
+    }
+  }
+
+  el.registerForm.addEventListener('submit', async function (event) {
+    event.preventDefault();
+    try {
+      var data = await api('/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          login: el.registerLogin.value.trim(),
+          password: el.registerPassword.value,
+          role: el.registerRole.value
+        })
+      });
+      setAuth(data);
+      el.registerForm.reset();
+      showMessage('Регистрация выполнена.', false);
+      await enterApp();
+    } catch (error) {
+      showMessage(error.message, true);
+    }
+  });
 
   el.loginForm.addEventListener('submit', async function (event) {
     event.preventDefault();
-    var customerId = el.customerId.value.trim();
-    if (!customerId) return;
     try {
-      showMessage('');
       var data = await api('/api/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ customerId: customerId })
+        body: JSON.stringify({
+          login: el.loginLogin.value.trim(),
+          password: el.loginPassword.value
+        })
       });
-      state.token = data.token;
-      state.customerId = data.customerId;
-      localStorage.setItem(TOKEN_KEY, state.token);
-      localStorage.setItem(CUSTOMER_KEY, state.customerId);
-      setAuthView();
-      await loadOrders();
-      if (state.pendingOrderId) {
-        await openOrder(state.pendingOrderId);
-        state.pendingOrderId = '';
-      }
+      setAuth(data);
+      el.loginForm.reset();
+      showMessage('Вход выполнен.', false);
+      await enterApp();
     } catch (error) {
       showMessage(error.message, true);
     }
   });
 
-  el.logout.addEventListener('click', function () {
-    logout();
-    showMessage('');
-  });
-
-  el.refresh.addEventListener('click', function () {
-    loadOrders().catch(function (error) { showMessage(error.message, true); });
-    if (state.current) {
-      openOrder(state.current.id);
-    }
-  });
-
+  el.logout.addEventListener('click', logout);
   el.addItem.addEventListener('click', function () { addItemRow(); });
+  el.refreshOrders.addEventListener('click', function () {
+    loadCustomerOrders().catch(function (error) { showMessage(error.message, true); });
+  });
+  el.refreshStaffOrders.addEventListener('click', function () {
+    loadStaffOrders().catch(function (error) { showMessage(error.message, true); });
+  });
+  el.staffStatusFilter.addEventListener('change', function () {
+    loadStaffOrders().catch(function (error) { showMessage(error.message, true); });
+  });
 
-  el.createForm.addEventListener('submit', async function (event) {
+  el.createOrderForm.addEventListener('submit', async function (event) {
     event.preventDefault();
     var items = readItems();
     if (!items.length) {
       showMessage('Добавьте хотя бы одну позицию.', true);
       return;
     }
-    var body = {
-      restaurantName: el.restaurant.value.trim(),
-      deliveryAddress: el.address.value.trim(),
-      deliveryLatitude: Number(el.lat.value),
-      deliveryLongitude: Number(el.lon.value),
-      items: items.map(function (item) {
-        return { name: item.name, quantity: Number(item.quantity), price: item.price };
-      })
-    };
-    if (el.pickupAddress.value.trim()) body.pickupAddress = el.pickupAddress.value.trim();
-    if (el.pickupLat.value.trim()) body.pickupLatitude = Number(el.pickupLat.value);
-    if (el.pickupLon.value.trim()) body.pickupLongitude = Number(el.pickupLon.value);
-
     try {
-      var created = await api('/api/orders', { method: 'POST', body: JSON.stringify(body) });
-      el.createForm.reset();
+      await api('/api/orders', {
+        method: 'POST',
+        body: JSON.stringify({
+          restaurantId: el.restaurantSelect.value,
+          deliveryAddress: el.deliveryAddress.value.trim(),
+          deliveryLatitude: Number(el.deliveryLatitude.value),
+          deliveryLongitude: Number(el.deliveryLongitude.value),
+          items: items.map(function (item) {
+            return { name: item.name, quantity: Number(item.quantity), price: item.price };
+          })
+        })
+      });
       el.itemsBody.textContent = '';
       addItemRow();
-      showMessage('Заказ создан: ' + created.id, false);
-      await loadOrders();
-      await openOrder(created.id);
+      showMessage('Заказ создан.', false);
+      await loadCustomerOrders();
     } catch (error) {
       showMessage(error.message, true);
     }
   });
 
-  el.payButton.addEventListener('click', async function () {
-    if (!state.current) return;
+  el.restaurantForm.addEventListener('submit', async function (event) {
+    event.preventDefault();
     try {
-      var payment = await api('/api/orders/' + encodeURIComponent(state.current.id) + '/payment', { method: 'POST' });
-      if (payment.confirmationUrl) {
-        window.location.assign(payment.confirmationUrl);
-        return;
-      }
-      showMessage('Платёж создан, статус: ' + statusText(payment.status), false);
-      await openOrder(state.current.id);
+      var body = {
+        name: el.restaurantName.value.trim(),
+        address: el.restaurantAddress.value.trim()
+      };
+      if (el.restaurantLatitude.value !== '') body.latitude = Number(el.restaurantLatitude.value);
+      if (el.restaurantLongitude.value !== '') body.longitude = Number(el.restaurantLongitude.value);
+      state.staffRestaurant = await api('/api/restaurants', { method: 'POST', body: JSON.stringify(body) });
+      el.restaurantForm.reset();
+      renderStaffRestaurant();
+      showMessage('Ресторан создан.', false);
+      await loadStaffOrders();
     } catch (error) {
       showMessage(error.message, true);
     }
-  });
-
-  el.cancelButton.addEventListener('click', async function () {
-    if (!state.current) return;
-    if (!window.confirm('Отменить заказ ' + state.current.id + '?')) return;
-    try {
-      var result = await api('/api/orders/' + encodeURIComponent(state.current.id) + '/cancel', { method: 'POST' });
-      var text = 'Заказ отменён.';
-      if (result.refund === 'SUCCEEDED') text += ' Возврат выполнен.';
-      if (result.refund === 'FAILED') text += ' Возврат не выполнен.';
-      showMessage(text, result.refund === 'FAILED');
-      await loadOrders();
-      await openOrder(state.current.id);
-    } catch (error) {
-      showMessage(error.message, true);
-    }
-  });
-
-  el.closeButton.addEventListener('click', function () {
-    el.detail.hidden = true;
-    state.current = null;
   });
 
   addItemRow();
-  setAuthView();
-  if (state.token) {
-    loadOrders().then(function () {
-      if (state.pendingOrderId) {
-        return openOrder(state.pendingOrderId);
-      }
-      return null;
-    }).catch(function (error) {
-      showMessage(error.message, true);
-    });
-  } else if (state.pendingOrderId) {
-    showMessage('Войдите, чтобы увидеть статус заказа.', false);
+  renderAuthState();
+  if (state.token && state.user) {
+    enterApp();
   }
 })();
 </script>

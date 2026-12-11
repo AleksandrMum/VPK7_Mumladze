@@ -23,18 +23,22 @@ const orderStatus = {
   ],
 };
 
+const role = { type: 'string', enum: ['CUSTOMER', 'STAFF'] };
+
 module.exports = {
   openapi: '3.0.3',
   info: {
     title: 'FoodDelivery Order Service',
-    version: '1.0.0',
-    description: 'API оформления заказов, оплаты и доставки. Деньги передаются строками вида "28.00".',
+    version: '2.0.0',
+    description: 'Заказы, пользователи, рестораны, оплата и доставка. Деньги передаются строками вида "28.00".',
   },
   servers: [{ url: '/' }],
   tags: [
-    { name: 'Auth', description: 'Вход заказчика' },
-    { name: 'Orders', description: 'Заказы' },
-    { name: 'Service', description: 'Служебные методы' },
+    { name: 'Auth', description: 'Регистрация и вход' },
+    { name: 'Restaurants', description: 'Рестораны' },
+    { name: 'Orders', description: 'Заказы клиента' },
+    { name: 'Staff', description: 'Методы сотрудника ресторана' },
+    { name: 'Service', description: 'Служебные методы и webhook-и' },
   ],
   components: {
     securitySchemes: {
@@ -61,19 +65,63 @@ module.exports = {
           },
         },
       },
-      LoginRequest: {
+      User: {
         type: 'object',
-        required: ['customerId'],
         properties: {
-          customerId: { type: 'string', maxLength: 64, example: 'customer-1' },
-          name: { type: 'string', maxLength: 100 },
+          id: { type: 'string', format: 'uuid' },
+          login: { type: 'string', example: 'customer-1' },
+          role,
+          createdAt: { type: 'string', format: 'date-time' },
         },
       },
-      LoginResponse: {
+      RegisterRequest: {
+        type: 'object',
+        required: ['login', 'password', 'role'],
+        properties: {
+          login: { type: 'string', pattern: '^[A-Za-z0-9._-]{3,32}$', example: 'customer-1' },
+          password: { type: 'string', minLength: 6, maxLength: 72, example: 'secret123' },
+          role,
+        },
+      },
+      LoginRequest: {
+        type: 'object',
+        required: ['login', 'password'],
+        properties: {
+          login: { type: 'string', example: 'customer-1' },
+          password: { type: 'string', example: 'secret123' },
+        },
+      },
+      AuthResponse: {
         type: 'object',
         properties: {
           token: { type: 'string' },
-          customerId: { type: 'string' },
+          user: { $ref: '#/components/schemas/User' },
+        },
+      },
+      Restaurant: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+          name: { type: 'string', example: 'Pizza House' },
+          address: { type: 'string', example: 'ul. Petrovskaya, 99, Taganrog' },
+          latitude: { type: 'number', nullable: true, example: 47.218 },
+          longitude: { type: 'number', nullable: true, example: 38.922 },
+        },
+      },
+      RestaurantCreate: {
+        type: 'object',
+        required: ['name', 'address'],
+        properties: {
+          name: { type: 'string', maxLength: 200, example: 'Pizza House' },
+          address: { type: 'string', maxLength: 300, example: 'ul. Petrovskaya, 99, Taganrog' },
+          latitude: { type: 'number', minimum: -90, maximum: 90, example: 47.218 },
+          longitude: { type: 'number', minimum: -180, maximum: 180, example: 38.922 },
+        },
+      },
+      RestaurantList: {
+        type: 'object',
+        properties: {
+          items: { type: 'array', items: { $ref: '#/components/schemas/Restaurant' } },
         },
       },
       OrderItemInput: {
@@ -87,15 +135,12 @@ module.exports = {
       },
       OrderCreate: {
         type: 'object',
-        required: ['restaurantName', 'deliveryAddress', 'deliveryLatitude', 'deliveryLongitude', 'items'],
+        required: ['restaurantId', 'deliveryAddress', 'deliveryLatitude', 'deliveryLongitude', 'items'],
         properties: {
-          restaurantName: { type: 'string', example: 'Pizza House' },
-          deliveryAddress: { type: 'string', example: 'Берлин, Alexanderplatz 1' },
-          deliveryLatitude: { type: 'number', example: 52.5219 },
-          deliveryLongitude: { type: 'number', example: 13.4132 },
-          pickupAddress: { type: 'string', example: 'ул. Петровская, 99' },
-          pickupLatitude: { type: 'number', example: 47.218 },
-          pickupLongitude: { type: 'number', example: 38.922 },
+          restaurantId: { type: 'string', format: 'uuid' },
+          deliveryAddress: { type: 'string', example: 'Smirnovsky lane 12' },
+          deliveryLatitude: { type: 'number', example: 47.229 },
+          deliveryLongitude: { type: 'number', example: 38.915 },
           items: {
             type: 'array',
             items: { $ref: '#/components/schemas/OrderItemInput' },
@@ -124,6 +169,7 @@ module.exports = {
         properties: {
           id: { type: 'string', format: 'uuid' },
           status: orderStatus,
+          restaurantId: { type: 'string', format: 'uuid' },
           restaurantName: { type: 'string' },
           deliveryAddress: { type: 'string' },
           totalPrice: { type: 'string' },
@@ -139,9 +185,9 @@ module.exports = {
           {
             type: 'object',
             properties: {
-              pickupAddress: { type: 'string' },
-              pickupLatitude: { type: 'number' },
-              pickupLongitude: { type: 'number' },
+              pickupAddress: { type: 'string', description: 'Копия адреса ресторана на момент создания заказа' },
+              pickupLatitude: { type: 'number', nullable: true },
+              pickupLongitude: { type: 'number', nullable: true },
               deliveryLatitude: { type: 'number' },
               deliveryLongitude: { type: 'number' },
               items: { type: 'array', items: { $ref: '#/components/schemas/OrderItem' } },
@@ -153,6 +199,15 @@ module.exports = {
         type: 'object',
         properties: {
           items: { type: 'array', items: { $ref: '#/components/schemas/Order' } },
+          total: { type: 'integer' },
+          page: { type: 'integer' },
+          limit: { type: 'integer' },
+        },
+      },
+      StaffOrderList: {
+        type: 'object',
+        properties: {
+          items: { type: 'array', items: { $ref: '#/components/schemas/OrderDetailed' } },
           total: { type: 'integer' },
           page: { type: 'integer' },
           limit: { type: 'integer' },
@@ -189,10 +244,28 @@ module.exports = {
         responses: { 200: { description: 'Сервис работает' } },
       },
     },
+    '/api/auth/register': {
+      post: {
+        tags: ['Auth'],
+        summary: 'Регистрация пользователя',
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/RegisterRequest' } } },
+        },
+        responses: {
+          201: {
+            description: 'Пользователь создан',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/AuthResponse' } } },
+          },
+          409: errorResponse,
+          422: errorResponse,
+        },
+      },
+    },
     '/api/auth/login': {
       post: {
         tags: ['Auth'],
-        summary: 'Демо-вход заказчика',
+        summary: 'Вход по логину и паролю',
         requestBody: {
           required: true,
           content: { 'application/json': { schema: { $ref: '#/components/schemas/LoginRequest' } } },
@@ -200,16 +273,66 @@ module.exports = {
         responses: {
           200: {
             description: 'Токен выдан',
-            content: { 'application/json': { schema: { $ref: '#/components/schemas/LoginResponse' } } },
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/AuthResponse' } } },
           },
+          401: errorResponse,
+        },
+      },
+    },
+    '/api/restaurants': {
+      post: {
+        tags: ['Restaurants'],
+        summary: 'Создать ресторан (только STAFF, один ресторан на сотрудника)',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/RestaurantCreate' } } },
+        },
+        responses: {
+          201: {
+            description: 'Ресторан создан',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Restaurant' } } },
+          },
+          401: errorResponse,
+          403: errorResponse,
+          409: errorResponse,
           422: errorResponse,
+        },
+      },
+      get: {
+        tags: ['Restaurants'],
+        summary: 'Список ресторанов для выбора клиентом',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: {
+            description: 'Список ресторанов',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/RestaurantList' } } },
+          },
+          401: errorResponse,
+        },
+      },
+    },
+    '/api/restaurants/me': {
+      get: {
+        tags: ['Restaurants'],
+        summary: 'Свой ресторан сотрудника',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: {
+            description: 'Ресторан',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Restaurant' } } },
+          },
+          401: errorResponse,
+          403: errorResponse,
+          404: errorResponse,
         },
       },
     },
     '/api/orders': {
       post: {
         tags: ['Orders'],
-        summary: 'Создать заказ',
+        summary: 'Создать заказ (только CUSTOMER)',
+        description: 'Название и адрес ресторана копируются в заказ из ресторана.',
         security: [{ bearerAuth: [] }],
         requestBody: {
           required: true,
@@ -221,12 +344,14 @@ module.exports = {
             content: { 'application/json': { schema: { $ref: '#/components/schemas/OrderCreated' } } },
           },
           401: errorResponse,
+          403: errorResponse,
+          404: errorResponse,
           422: errorResponse,
         },
       },
       get: {
         tags: ['Orders'],
-        summary: 'Список заказов заказчика',
+        summary: 'Заказы текущего клиента',
         security: [{ bearerAuth: [] }],
         parameters: [
           { name: 'status', in: 'query', schema: orderStatus },
@@ -239,6 +364,7 @@ module.exports = {
             content: { 'application/json': { schema: { $ref: '#/components/schemas/OrderList' } } },
           },
           401: errorResponse,
+          403: errorResponse,
           422: errorResponse,
         },
       },
@@ -246,8 +372,8 @@ module.exports = {
     '/api/orders/{orderId}': {
       get: {
         tags: ['Orders'],
-        summary: 'Получить заказ',
-        description: 'Если заказ в PAYMENT_PENDING, статус платежа проверяется в ЮKassa и заказ обновляется.',
+        summary: 'Получить свой заказ',
+        description: 'Если заказ в PAYMENT_PENDING, статус платежа проверяется в ЮKassa.',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'orderId', in: 'path', required: true, schema: { type: 'string' } }],
         responses: {
@@ -256,15 +382,50 @@ module.exports = {
             content: { 'application/json': { schema: { $ref: '#/components/schemas/OrderDetailed' } } },
           },
           401: errorResponse,
+          403: errorResponse,
           404: errorResponse,
+        },
+      },
+    },
+    '/api/orders/{orderId}/payment': {
+      post: {
+        tags: ['Orders'],
+        summary: 'Создать платёж (только CUSTOMER)',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'orderId', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: {
+            description: 'Платёж создан',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/PaymentInit' } } },
+          },
+          401: errorResponse,
+          403: errorResponse,
+          404: errorResponse,
+          409: errorResponse,
+          502: errorResponse,
+        },
+      },
+    },
+    '/api/orders/{orderId}/cancel': {
+      post: {
+        tags: ['Orders'],
+        summary: 'Отменить свой заказ (только CUSTOMER)',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'orderId', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'Заказ отменён' },
+          401: errorResponse,
+          403: errorResponse,
+          404: errorResponse,
+          409: errorResponse,
         },
       },
     },
     '/api/orders/{orderId}/cooking': {
       post: {
-        tags: ['Service'],
-        summary: 'Перевести заказ в COOKING',
-        security: [{ serviceToken: [] }],
+        tags: ['Staff'],
+        summary: 'Перевести заказ своего ресторана в COOKING (только STAFF)',
+        security: [{ bearerAuth: [] }],
         parameters: [{ name: 'orderId', in: 'path', required: true, schema: { type: 'string' } }],
         responses: {
           200: { description: 'Статус обновлён' },
@@ -277,48 +438,39 @@ module.exports = {
     },
     '/api/orders/{orderId}/ready': {
       post: {
-        tags: ['Service'],
-        summary: 'Перевести заказ в READY',
-        security: [{ serviceToken: [] }],
+        tags: ['Staff'],
+        summary: 'Перевести заказ своего ресторана в READY и создать доставку (только STAFF)',
+        security: [{ bearerAuth: [] }],
         parameters: [{ name: 'orderId', in: 'path', required: true, schema: { type: 'string' } }],
         responses: {
-          200: { description: 'Статус обновлён' },
+          200: { description: 'Статус обновлён, доставка создана' },
           401: errorResponse,
           403: errorResponse,
           404: errorResponse,
           409: errorResponse,
+          502: errorResponse,
         },
       },
     },
-    '/api/orders/{orderId}/cancel': {
-      post: {
-        tags: ['Orders'],
-        summary: 'Отменить заказ',
+    '/api/staff/orders': {
+      get: {
+        tags: ['Staff'],
+        summary: 'Заказы своего ресторана (только STAFF)',
         security: [{ bearerAuth: [] }],
-        parameters: [{ name: 'orderId', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: {
-          200: { description: 'Заказ отменён' },
-          401: errorResponse,
-          404: errorResponse,
-          409: errorResponse,
-        },
-      },
-    },
-    '/api/orders/{orderId}/payment': {
-      post: {
-        tags: ['Orders'],
-        summary: 'Создать платёж',
-        security: [{ bearerAuth: [] }],
-        parameters: [{ name: 'orderId', in: 'path', required: true, schema: { type: 'string' } }],
+        parameters: [
+          { name: 'status', in: 'query', schema: orderStatus },
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
+        ],
         responses: {
           200: {
-            description: 'Платёж создан',
-            content: { 'application/json': { schema: { $ref: '#/components/schemas/PaymentInit' } } },
+            description: 'Список заказов ресторана',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/StaffOrderList' } } },
           },
           401: errorResponse,
+          403: errorResponse,
           404: errorResponse,
-          409: errorResponse,
-          502: errorResponse,
+          422: errorResponse,
         },
       },
     },
