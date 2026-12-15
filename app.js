@@ -5,6 +5,7 @@ const swaggerUi = require('swagger-ui-express');
 const { sequelize } = require('./src/database');
 const apiRoutes = require('./src/routes');
 const webhookRoutes = require('./src/webhooks');
+const paymentMockHandler = require('./src/handlers/paymentMock');
 const openapi = require('./src/openapi');
 
 const app = express();
@@ -28,7 +29,7 @@ app.get('/health/ready', async (req, res) => {
 app.use('/api/webhooks', webhookRoutes);
 app.use('/api', apiRoutes);
 
-app.get('/payment/mock', apiRoutes.paymentMockHandler);
+app.get('/payment/mock', paymentMockHandler);
 app.get('/payment/return', (req, res) => {
   res.sendFile(require('path').join(__dirname, 'public', 'index.html'));
 });

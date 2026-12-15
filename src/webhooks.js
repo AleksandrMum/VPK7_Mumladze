@@ -7,7 +7,7 @@ const {
   refundPaidOrder,
   markPaymentSucceeded,
   markPaymentFailed,
-} = require('./routes');
+} = require('./orderService');
 
 const router = express.Router();
 
