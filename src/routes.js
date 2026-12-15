@@ -14,7 +14,7 @@ const {
   canTransition,
   formatMoney,
   toKopecks,
-} = require('./models');
+} = require('./database');
 const courierClient = require('./courierClient');
 const paymentClient = require('./paymentClient');
 

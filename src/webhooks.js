@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 const express = require('express');
-const { Order, Payment, ProcessedEvent, sequelize } = require('./models');
+const { Order, Payment, ProcessedEvent, sequelize } = require('./database');
 const paymentClient = require('./paymentClient');
 const {
   refundPaidOrder,

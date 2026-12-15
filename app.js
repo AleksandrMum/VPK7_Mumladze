@@ -2,7 +2,7 @@ require('dotenv').config();
 
 const express = require('express');
 const swaggerUi = require('swagger-ui-express');
-const { sequelize } = require('./src/models');
+const { sequelize } = require('./src/database');
 const apiRoutes = require('./src/routes');
 const webhookRoutes = require('./src/webhooks');
 const openapi = require('./src/openapi');
