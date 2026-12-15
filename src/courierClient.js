@@ -1,17 +1,11 @@
 const { randomUUID } = require('crypto');
+const { makeError } = require('./utils');
 
 const BASE_URL = (process.env.COURIER_BASE_URL).replace(/\/+$/, '');
 const TIMEOUT_MS = 10000;
 
 function getToken() {
   return process.env.COURIER_SERVICE_TOKEN || process.env.X_SERVICE_TOKEN || '';
-}
-
-function makeError(status, code, message) {
-  const error = new Error(message || 'Ошибка Courier Service');
-  error.status = status;
-  error.code = code || 'COURIER_ERROR';
-  return error;
 }
 
 async function request(path, body) {

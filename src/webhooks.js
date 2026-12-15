@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const express = require('express');
 const { Order, Payment, ProcessedEvent, sequelize } = require('./database');
+const { asyncHandler, fail, isNonEmptyString } = require('./utils');
 const paymentClient = require('./paymentClient');
 const {
   refundPaidOrder,
@@ -9,14 +10,6 @@ const {
 } = require('./routes');
 
 const router = express.Router();
-
-function asyncHandler(handler) {
-  return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
-}
-
-function fail(res, status, code, message) {
-  return res.status(status).json({ error: { code, message } });
-}
 
 function checkServiceToken(req, res) {
   const configured = process.env.X_SERVICE_TOKEN;
@@ -36,10 +29,6 @@ function checkServiceToken(req, res) {
     return false;
   }
   return true;
-}
-
-function isNonEmptyString(value, maxLength) {
-  return typeof value === 'string' && value.trim().length > 0 && value.trim().length <= maxLength;
 }
 
 const KNOWN_EVENTS = [

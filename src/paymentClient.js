@@ -1,4 +1,5 @@
 const { randomUUID } = require('crypto');
+const { formatMoney, makeError } = require('./utils');
 
 const API_URL = 'https://api.yookassa.ru/v3';
 const TIMEOUT_MS = 15000;
@@ -9,17 +10,6 @@ function mode() {
 
 function publicBaseUrl() {
   return (process.env.PUBLIC_BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
-}
-
-function makeError(status, code, message) {
-  const error = new Error(message || 'Ошибка платёжного провайдера');
-  error.status = status;
-  error.code = code || 'PAYMENT_PROVIDER_ERROR';
-  return error;
-}
-
-function formatMoney(kopecks) {
-  return (Number(kopecks) / 100).toFixed(2);
 }
 
 function authHeader() {

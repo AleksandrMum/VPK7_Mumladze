@@ -12,9 +12,18 @@ const {
   ORDER_STATUSES,
   USER_ROLES,
   canTransition,
+} = require('./database');
+const {
+  asyncHandler,
+  fail,
+  isNonEmptyString,
+  parseCoordinate,
   formatMoney,
   toKopecks,
-} = require('./database');
+  serializeUser,
+  serializeRestaurant,
+  serializeOrder,
+} = require('./utils');
 const courierClient = require('./courierClient');
 const paymentClient = require('./paymentClient');
 
@@ -35,85 +44,6 @@ const ORDER_LIST_FIELDS = [
   'deliveryId',
   'createdAt',
 ];
-
-function asyncHandler(handler) {
-  return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
-}
-
-function fail(res, status, code, message, details) {
-  const error = { code, message };
-  if (details) error.details = details;
-  return res.status(status).json({ error });
-}
-
-function isNonEmptyString(value, maxLength = 300) {
-  return typeof value === 'string' && value.trim().length > 0 && value.trim().length <= maxLength;
-}
-
-function parseCoordinate(value, min, max) {
-  const number = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
-  if (typeof number !== 'number' || !Number.isFinite(number) || number < min || number > max) {
-    return null;
-  }
-  return number;
-}
-
-function serializeUser(user) {
-  return {
-    id: user.id,
-    login: user.login,
-    role: user.role,
-    createdAt: user.createdAt,
-  };
-}
-
-function serializeRestaurant(restaurant) {
-  return {
-    id: restaurant.id,
-    name: restaurant.name,
-    address: restaurant.address,
-    latitude: restaurant.latitude === null || restaurant.latitude === undefined
-      ? null
-      : Number(restaurant.latitude),
-    longitude: restaurant.longitude === null || restaurant.longitude === undefined
-      ? null
-      : Number(restaurant.longitude),
-  };
-}
-
-function serializeOrder(order, { detailed = false } = {}) {
-  const plain = order.get({ plain: true });
-  const result = {
-    id: plain.id,
-    status: plain.status,
-    restaurantId: plain.restaurantId,
-    restaurantName: plain.restaurantName,
-    deliveryAddress: plain.deliveryAddress,
-    totalPrice: formatMoney(plain.totalPrice),
-    courierId: plain.courierId,
-    deliveryId: plain.deliveryId,
-    createdAt: plain.createdAt,
-    updatedAt: plain.updatedAt,
-  };
-  if (detailed) {
-    result.deliveryLatitude = Number(plain.deliveryLatitude);
-    result.deliveryLongitude = Number(plain.deliveryLongitude);
-    result.pickupAddress = plain.pickupAddress;
-    result.pickupLatitude = plain.pickupLatitude === null || plain.pickupLatitude === undefined
-      ? null
-      : Number(plain.pickupLatitude);
-    result.pickupLongitude = plain.pickupLongitude === null || plain.pickupLongitude === undefined
-      ? null
-      : Number(plain.pickupLongitude);
-    result.items = (plain.items || []).map((item) => ({
-      id: item.id,
-      name: item.name,
-      quantity: item.quantity,
-      price: formatMoney(item.price),
-    }));
-  }
-  return result;
-}
 
 async function transition(order, nextStatus) {
   if (!canTransition(order.status, nextStatus)) {

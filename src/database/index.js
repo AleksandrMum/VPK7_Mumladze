@@ -38,24 +38,6 @@ OrderItem.belongsTo(Order, { foreignKey: 'orderId' });
 Order.hasMany(Payment, { as: 'payments', foreignKey: 'orderId', onDelete: 'CASCADE' });
 Payment.belongsTo(Order, { foreignKey: 'orderId' });
 
-function toKopecks(value) {
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value) || value < 0) return null;
-    const kopecks = Math.round(value * 100);
-    if (Math.abs(value * 100 - kopecks) > 1e-6) return null;
-    return kopecks;
-  }
-  if (typeof value === 'string' && /^\d+(\.\d{1,2})?$/.test(value.trim())) {
-    const [rubles, cents = ''] = value.trim().split('.');
-    return Number(rubles) * 100 + Number(cents.padEnd(2, '0'));
-  }
-  return null;
-}
-
-function formatMoney(kopecks) {
-  return (Number(kopecks) / 100).toFixed(2);
-}
-
 module.exports = {
   sequelize,
   User,
@@ -70,6 +52,4 @@ module.exports = {
   ORDER_TRANSITIONS,
   CANCELABLE_STATUSES,
   canTransition,
-  toKopecks,
-  formatMoney,
 };
