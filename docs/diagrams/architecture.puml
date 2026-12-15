@@ -1,0 +1,45 @@
+@startuml
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 13
+
+actor "Клиент (CUSTOMER)" as Customer
+actor "Сотрудник (STAFF)" as Staff
+
+rectangle "Order Service (Node.js 22, Express)" as OS {
+  component "app.js\nExpress, JSON, static" as App
+  component "routes.js\nhandlers/*" as Routes
+  component "webhooks.js\nhandlers/webhook*" as Webhooks
+  component "auth.js\nJWT + bcryptjs" as Auth
+  component "orderService.js\nстатусы, платежи, возвраты" as OrderService
+  component "paymentClient.js" as PaymentClient
+  component "courierClient.js" as CourierClient
+  component "database\nSequelize + SQLite" as DB
+  component "openapi.js\nSwagger UI" as OpenAPI
+}
+
+database "SQLite\nDB_PATH" as SQLite
+cloud "ЮKassa API" as YooKassa
+cloud "Courier Service" as Courier
+
+Customer --> App : HTTP / JWT
+Staff --> App : HTTP / JWT
+App --> Routes
+App --> Webhooks
+App --> OpenAPI
+Routes --> Auth
+Routes --> OrderService
+Routes --> DB
+Webhooks --> OrderService
+OrderService --> DB
+Auth --> DB
+DB --> SQLite
+OrderService --> PaymentClient
+OrderService --> CourierClient
+PaymentClient --> YooKassa : createPayment / getPayment / refund
+CourierClient --> Courier : order-ready / order-cancelled
+Courier --> Webhooks : события доставки
+YooKassa --> Webhooks : HTTP-уведомления
+OpenAPI --> Routes : описание API
+@enduml
